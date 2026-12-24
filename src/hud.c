@@ -18,13 +18,11 @@ static vec3 g_hand_at;
 
 void hud_hand(int kind, vec3 at)
 {
-    if (g_hand && kind == 2) return;           /* (a button's or a grab's hand wins, as the prompt does) */
+    if (g_hand && kind == 2) return;         
     g_hand = kind;
     g_hand_at = at;
 }
 
-/* the hand off the centre toward it: Sin of the yaw and pitch between the view and the target times a third of the
- * screen (past 90 degrees held at the side), 64 px at the game's resolution here 48 */
 static void draw_hand(void)
 {
     static const Tex *h1, *h2;
@@ -52,10 +50,12 @@ static void meter(float x, float y, float frac, const Tex *icon, const Tex *seg,
     ui_frame(x, y, w, h, 1.0f, COL_WHITE);
     n = (int)(((w - 2.0f) * clampf(frac, 0.0f, 1.0f)) / 7.5f);
     for (i = 0; i < n; i++) ui_image(seg, x + 2.0f + 7.5f * (float)i, y + 2.0f, 6.0f, h - 4.0f, c);
-    if (icon) ui_image(icon, x - 38.0f, y - 6.0f, 28.0f, 28.0f, COL_WHITE);
+    if (icon) {
+             ui_rect(x - 38.0f, y - 6.0f, 28.0f, 28.0f, col4(0, 0, 0, 255));
+        ui_frame(x - 39.0f, y - 7.0f, 30.0f, 30.0f, 1.0f, COL_WHITE);
+        ui_image(icon, x - 38.0f, y - 6.0f, 28.0f, 28.0f, COL_WHITE);
+    }
 }
-
-/* SCP-008's InfectOverlay (added; the gas mask and goggles are items_overlays_draw) */
 static void hud_view_overlays(void)
 {
     Player *p = &G.pl;
@@ -70,25 +70,19 @@ static void hud_view_overlays(void)
     }
 }
 
-/* the darkness's alpha (0..255) as hud_blink_overlay draws it */
 int hud_dark_alpha(void)
 {
     Player *p = &G.pl;
-    float a = p->dark;           /* (darkA: the blink, low sanity, stuck eyes, flickering lights ...) */
+    float a = p->dark;           
     if (p->kill_timer < 0) a = maxf(a, minf(-p->kill_timer / 150.0f, 1.0f));
     return a > 0.0f ? (int)(clampf(a, 0, 1) * 255.0f) : 0;
 }
 
-/* The darkness is a black rect blended over everything drawn so far: dst * (1 - a). Where only multiplies come
- * between the view and it (the Fog vignette, the gas mask), it is the same as multiplying the vignette pass by
- * (1 - a), which saves a whole screen of blending (~2 ms on the Vita) each frame the
- * view is dark (blinks, the lights out, the S-NAV in the hand). Not with the goggles (their text) or SCP-008's
- * overlay (added light) in between. */
 static int g_dark_folded;
 int hud_dark_foldable(void)
 {
 #ifndef __vita__
-    if (getenv("SCP_NOCOMPOSITE")) return 0;        /* (tests: the separate passes, to compare) */
+    if (getenv("SCP_NOCOMPOSITE")) return 0;
 #endif
     return !G.wearing_nvg && !(G.pl.infect > 0 && G.pl.kill_timer >= -200.0f);
 }
@@ -106,7 +100,6 @@ void hud_blink_overlay(void)
     }
 }
 
-/* the overlays on the view itself, under the HUD and the held items (the Dark sprite and InfectOverlay) */
 void hud_view_dark(void)
 {
     hud_view_overlays();
@@ -127,10 +120,10 @@ void hud_draw(float fps)
     ui_begin();
     if (G.set.hud && p->kill_timer >= 0 && !endings_active()) {
         float x = 56.0f, y = 544.0f - 72.0f;
-        const Tex *si = p->crouch ? sneak_icon : ((G.in.held & BTN_R) && p->curr_speed > 0.0f ? sprint_icon : NULL);
-        Col bc = p->eye_irritation > 0 ? col4(200, 0, 0, 255) : COL_WHITE;
-        meter(x, y, p->blink_timer / p->blink_freq, blink_icon, blink_seg, bc);
-        meter(x, y + 34.0f, p->stamina / 100.0f, si ? si : NULL, stam_seg, p->stamina < 0 ? col4(255, 0, 0, 255) : COL_WHITE);
+        const Tex *si = p->crouch ? sneak_icon : sprint_icon;
+        if (p->eye_irritation > 0) ui_rect(x - 42.0f, y - 10.0f, 36.0f, 36.0f, col4(200, 0, 0, 255));
+        meter(x, y, p->blink_timer / p->blink_freq, blink_icon, blink_seg, COL_WHITE);
+        meter(x, y + 34.0f, p->stamina / 100.0f, si ? si : NULL, stam_seg, COL_WHITE);
     }
     if (g_hand && p->kill_timer >= 0 && !endings_active() && !inventory_open()) draw_hand();
     g_hand = 0;
