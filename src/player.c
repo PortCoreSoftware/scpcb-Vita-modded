@@ -1,4 +1,3 @@
-/* The player: MovePlayer and MouseLook from Main.bb (movement, stamina, blinking, head bob, steps). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -6,11 +5,12 @@
 #include "decals.h"
 #include "game.h"
 #include "items.h"
+#include "npcs.h"
 #include "scp294.h"
 
 Game G;
 
-static Sound *g_step[2][2][8];   /* [metal][run][n] */
+static Sound *g_step[2][2][8];
 static Sound *g_step_pd[3], *g_step_forest[3];
 static Sound *g_breath[2][4];
 
@@ -18,6 +18,67 @@ void player_msg(const char *text, float secs)
 {
     str_copy(G.pl.msg, text, sizeof(G.pl.msg));
     G.pl.msg_timer = secs * 70.0f;
+}
+
+static int g_dead, g_death_anim;
+static vec3 g_head;
+static float g_head_pitch, g_head_speed, g_death_pitch, g_death_yaw;
+static float g_look_x, g_look_y;
+
+void player_camera(vec3 *eye, float *pitch, float *yaw, float *roll);
+
+static float ease(float target, float current, float smooth)
+{
+    return current + (target - current) * minf(G.fps_factor / smooth, 1.0f);
+}
+
+static void death_camera(float f)
+{
+    CollResult cr;
+    vec3 fwd;
+    float side;
+    if (!g_dead) {
+        float pitch, yaw, roll;
+        player_camera(&g_head, &pitch, &yaw, &roll);
+        g_death_anim = Rand(0, 1);
+        g_head_pitch = 0;
+        g_head_speed = 0;
+        g_death_pitch = pitch;
+        g_death_yaw = yaw;
+        g_dead = 1;
+    }
+    if (!G.w) return;
+    side = g_death_anim ? 1.0f : -1.0f;
+    fwd = m4_dir(m4_entity(v3(0, 0, 0), g_head_pitch, g_death_yaw, 0, 1, 1, 1), v3(0, 0, 1));
+    g_head = world_move(G.w, g_head, 0.15f, 0.15f, v3scale(fwd, -side * g_head_speed * f), &cr);
+    if (cr.ground || (cr.hit && cr.low_y < g_head.y - 0.01f)) {
+        g_head_speed = 0;
+    } else {
+        g_head_pitch = ease(90.0f * side, g_head_pitch, 20.0f);
+        g_death_pitch = ease(g_head_pitch + 40.0f * side, g_death_pitch, 40.0f);
+        g_head_speed -= 0.002f * f;
+    }
+}
+
+static void push_from_npcs(void)
+{
+    Player *p = &G.pl;
+    CollResult cr;
+    int i;
+    if (!G.w) return;
+    for (i = 0; i < g_nnpcs; i++) {
+        const Npc *n = &g_npcs[i];
+        float dx, dz, d, gap;
+        if (!n->alive || n->hidden || n->is_dead || n->r <= 0) continue;
+        if (n->type == NPC_TENTACLE || n->type == NPC_1048A || n->type == NPC_5131 || n->type == NPC_372) continue;
+        if (fabsf(n->pos.y - p->pos.y) > 0.6f) continue;
+        dx = p->pos.x - n->pos.x;
+        dz = p->pos.z - n->pos.z;
+        d = sqrtf(dx * dx + dz * dz);
+        gap = 0.15f + n->r - d;
+        if (gap <= 0 || d < 0.001f) continue;
+        p->pos = world_move(G.w, p->pos, 0.15f, 0.30f, v3(dx / d * gap, 0, dz / d * gap), &cr);
+    }
 }
 
 void player_init(vec3 pos, float yaw)
@@ -66,7 +127,7 @@ void player_init(vec3 pos, float yaw)
             snprintf(rel, sizeof(rel), "Character/D9341/breath%dgas", i);
             g_breath[1][i] = snd_get(rel);
             if (!g_breath[1][i]) g_breath[1][i] = g_breath[0][i];
-            snd_pin(g_breath[0][i]);         /* (kept for good: a trim of the cache must not free them) */
+            snd_pin(g_breath[0][i]);
             snd_pin(g_breath[1][i]);
         }
     }
@@ -93,7 +154,6 @@ void player_kill(const char *msg)
     plat_log("player died: %s", p->death_msg);
 }
 
-/* I_427\Using: the locket open in the inventory */
 static int using427(void)
 {
     int k;
@@ -112,7 +172,6 @@ static void cough(void)
     g_cough_ch = snd_play(snd_get(rel), 1.0f, 0, 0);
 }
 
-/* Use427 and SCP-1025's diseases (the end of UpdateGUI's effects) */
 static void afflictions(Player *p, float f)
 {
     int i, use = using427();
@@ -133,7 +192,7 @@ static void afflictions(Player *p, float f)
                 if (ch_playing(g_427_ch[i])) ch_stop(g_427_ch[i]);
         }
     } else {
-        /* past six minutes it goes on by itself */
+
         if (prev - f < 70.0f * 360.0f)
             player_msg("Your muscles are swelling. You feel more powerful than ever.", 5);
         else if (prev - f < 70.0f * 390.0f && prev >= 70.0f * 390.0f)
@@ -161,18 +220,18 @@ static void afflictions(Player *p, float f)
         int grows = !use && G.i427_timer < 70.0f * 360.0f;
         if (s <= 0) continue;
         switch (i) {
-        case 0:                                  /* common cold */
+        case 0:
             if (f > 0 && Rand(1, 1000) == 1) cough();
             p->stamina -= f * 0.3f;
             break;
-        case 1:                                  /* chickenpox */
+        case 1:
             if (Rand(1, 9000) == 1 && p->msg_timer <= 0) player_msg("Your skin is feeling itchy.", 4);
             break;
-        case 2:                                  /* lung cancer */
+        case 2:
             if (f > 0 && Rand(1, 800) == 1) cough();
             p->stamina -= f * 0.1f;
             break;
-        case 3:                                  /* appendicitis: 2.1 a minute */
+        case 3:
             if (grows) G.scp1025[i] += f * 0.0005f;
             if (G.scp1025[i] > 20.0f) {
                 if (G.scp1025[i] - f <= 20.0f) player_msg("The pain in your stomach is becoming unbearable.", 4);
@@ -180,13 +239,13 @@ static void afflictions(Player *p, float f)
             } else if (G.scp1025[i] > 10.0f && G.scp1025[i] - f <= 10.0f)
                 player_msg("Your stomach is aching.", 4);
             break;
-        case 4:                                  /* asthma */
+        case 4:
             if (p->stamina < 35.0f) {
                 if (Rand(1, (int)(140.0f + p->stamina * 8.0f)) == 1) cough();
                 p->curr_speed = curve_value(0, p->curr_speed, 10.0f + p->stamina * 15.0f);
             }
             break;
-        case 5:                                  /* cardiac arrest: 35 a second */
+        case 5:
             if (grows) G.scp1025[i] += f * 0.35f;
             if (G.scp1025[i] > 110.0f) {
                 p->heartbeat_rate = 0;
@@ -221,6 +280,7 @@ static void step_sound(int run, float vol)
 {
     Player *p = &G.pl;
     Sound *s;
+    p->step_metal = G.w ? world_floor_metal(G.w, p->pos) : 0;
     if (p->curr_step_sfx == 1) s = g_step_pd[Rand(0, 2)];
     else if (p->curr_step_sfx == 2) s = g_step_forest[Rand(0, 2)];
     else s = g_step[p->step_metal ? 1 : 0][run][Rand(0, 7)];
@@ -239,17 +299,14 @@ void player_update(void)
 
     if (p->kill_timer < 0) {
         p->kill_timer -= f;
-        /* fall to the floor */
-        p->pitch = curve_value(-30.0f, p->pitch, 30.0f);
-        p->roll = curve_value(70.0f, p->roll, 25.0f);
-        p->crouch_state = curve_value(1.6f, p->crouch_state, 20.0f);
+        death_camera(f);
         return;
     }
+    g_dead = 0;
     if (!p->playable || G.in_menu || G.is_zombie) { mx = my = 0; }
     if (G.is_zombie) p->crouch = 0;
     if (p->superman && !G.in_menu) {
-        /* SuperMan (SCP-914 very fine, the blue first aid kit, the very fine syringe): three times as fast, the view
-         * shaking more and more, blurred; after 50 seconds, ash (the game also drops the fog: not here) */
+
         speed *= 3.0f;
         p->superman_timer += f;
         p->camera_shake = sinf(p->superman_timer / 5.0f * DEG2RAD) * (p->superman_timer / 1500.0f);
@@ -259,7 +316,6 @@ void player_update(void)
             p->blur_timer = 500;
     }
 
-    /* stamina */
     if (p->curr_speed > 0) p->stamina = minf(p->stamina + 0.15f * f / 1.25f, 100.0f);
     else p->stamina = minf(p->stamina + 0.15f * f * 1.25f, 100.0f);
     if (p->stamina_effect_timer > 0) p->stamina_effect_timer -= f / 70.0f;
@@ -267,7 +323,7 @@ void player_update(void)
     if (G.wearing_714) p->stamina = minf(p->stamina, 10.0f);
     if (G.wearing_vest == 2) p->stamina = minf(p->stamina, 60.0f);
     if ((G.wearing_gasmask || G.wearing_hazmat || G.wearing_1499) && !G.wearing_714) {
-        /* the super gas mask, super SCP-1499 and the heavy hazmat suit: stamina comes back fast */
+
         if (G.wearing_gasmask == 2 || G.wearing_1499 == 2 || G.wearing_hazmat == 2) p->stamina = minf(100.0f, p->stamina + (100.0f - p->stamina) * 0.01f * f);
     }
     if (G.wearing_hazmat == 1) p->stamina = minf(p->stamina, 60.0f);
@@ -313,9 +369,9 @@ void player_update(void)
     if (p->injuries > 0.5f) temp2 *= minf(sinf(p->shake / 2.0f * DEG2RAD) + 1.2f, 1.0f);
 
     if (fabsf(mx) > 0.05f || fabsf(my) > 0.05f) {
-        /* analogue: direction and amount from the stick */
+
         float amt = minf(sqrtf(mx * mx + my * my), 1.0f);
-        move_angle = atan2f(-my, mx) * RAD2DEG - 90.0f;      /* 0 forward, 90 left, -90 right, 180 back */
+        move_angle = atan2f(-my, mx) * RAD2DEG - 90.0f;
         moving = 1;
         temp2 *= amt;
     } else if (p->force_move > 0) {
@@ -339,11 +395,7 @@ void player_update(void)
 #ifndef __vita__
         vec3 dbg0 = p->pos, dbg1;
 #endif
-        /* horizontal move, then gravity, both sliding (TranslateEntity with collisions). On the floor (CollidedFloor):
-         * a contact below the middle by more than 0.25 (CollisionY < EntityY - 0.25: steep slopes and creases too;
-         * a walkable normal alone left the drop speed growing on them until a frame's fall went through the forest's
-         * hills), or a walkable normal. Falling only with a floor within 10 below (PlayerFallingPickDistance), but
-         * where an event lets the player fall into nothing. */
+
         p->pos = world_move(G.w, p->pos, 0.15f, 0.30f, vel, &ch);
 #ifndef __vita__
         dbg1 = p->pos;
@@ -381,7 +433,6 @@ void player_update(void)
     p->force_move = 0;
     p->unable_to_move = 0;
 
-    /* bleeding */
     if (p->injuries > 1.0f) {
         float before = p->bloodloss;
         p->blur_timer = maxf(maxf(sinf((float)G.time * 10.0f) * p->bloodloss * 30.0f, p->bloodloss * 2.0f * (2.0f - p->crouch_state)), p->blur_timer);
@@ -390,7 +441,7 @@ void player_update(void)
     }
     if (p->bloodloss > 0) {
         if (Rnd(0, 200) < minf(p->injuries, 4.0f) * f) {
-            /* a drop of blood on the floor */
+
             Decal *d = decal_floor(Rand(15, 16), v3(p->pos.x + Rnd(-0.05f, 0.05f), p->pos.y - 0.05f, p->pos.z + Rnd(-0.05f, 0.05f)), 0.6f,
                                    Rnd(0.03f, 0.08f) * minf(p->injuries, 3.0f));
             char rel[40];
@@ -418,17 +469,15 @@ void player_update(void)
         p->injuries = maxf(p->injuries - (f / 70.0f) / 30.0f, 0.0f);
     }
 
-    /* blinking (UpdateBlink in Main.bb's loop) */
     if (p->playable && !G.in_menu) {
         if (in->pressed & BTN_L) p->blink_timer = 0;
         if ((in->held & BTN_L) && p->blink_timer < -10.0f) p->blink_timer = -10.0f;
     }
-    /* (Main.bb's loop: the sanity coming back, the eyedrops' stuck eyes, the blink, and the darkness of the screen
-     * from them: darkA, kept in p->dark for the HUD; events add the flickering lights and SCP-294's panel) */
+
     {
         float dark = 0.0f;
         if (p->sanity < 0) {
-            if (!G.sanity_hold) p->sanity = minf(p->sanity + f, 0.0f);       /* (RestoreSanity) */
+            if (!G.sanity_hold) p->sanity = minf(p->sanity + f, 0.0f);
             if (p->sanity < -200.0f) {
                 dark = maxf(minf((-p->sanity - 200.0f) / 700.0f, 0.6f), dark);
                 if (p->kill_timer >= 0) {
@@ -451,7 +500,7 @@ void player_update(void)
             else if (p->blink_timer > -15.0f) dark = 1.0f;
             else dark = maxf(dark, fabsf(sinf(p->blink_timer * 18.0f * DEG2RAD)));
             if (p->blink_timer <= -20.0f) {
-                /* the next blink comes a little sooner on the harder difficulties */
+
                 p->blink_freq = G.set.difficulty >= 2 ? Rnd(420, 630) : (G.set.difficulty == 1 ? Rnd(455, 665) : Rnd(490, 700));
                 p->blink_timer = p->blink_freq;
             }
@@ -472,7 +521,6 @@ void player_update(void)
 
     if (p->kill_timer >= 0) afflictions(p, f);
 
-    /* heartbeat */
     if (p->heartbeat_volume > 0) {
         if (p->heartbeat_timer <= 0) {
             snd_play(snd_get("Character/D9341/Heartbeat"), p->heartbeat_volume, 0, 0);
@@ -487,13 +535,18 @@ void player_update(void)
     p->blur_timer = maxf(0.0f, p->blur_timer - f);
     if (p->msg_timer > 0) p->msg_timer -= f;
 
-    /* look */
+    push_from_npcs();
+
     if (p->playable && !G.in_menu) {
         float sens = 0.6f + G.set.sensitivity * 1.6f;
         float rx = in->rx, ry = in->ry * (G.set.invert_y ? -1.0f : 1.0f);
         float k = 1.0f / (1.0f + (float)(G.wearing_vest != 0));
-        rx = signf(rx) * rx * rx;   /* finer control near the centre */
+        rx = signf(rx) * rx * rx;
         ry = signf(ry) * ry * ry;
+        g_look_x = ease(rx, g_look_x, 6.0f);
+        g_look_y = ease(ry, g_look_y, 6.0f);
+        rx = g_look_x;
+        ry = g_look_y;
         p->yaw = wrap_angle(p->yaw - rx * 3.2f * sens * f * k - in->mdx * 0.15f * sens * k);
         p->pitch = clampf(p->pitch + ry * 2.4f * sens * f * k + in->mdy * 0.15f * sens * k, -70.0f, 70.0f);
     }
@@ -504,6 +557,7 @@ void player_camera(vec3 *eye, float *pitch, float *yaw, float *roll)
     Player *p = &G.pl;
     float up = (sinf(p->shake * DEG2RAD) / (20.0f + p->crouch_state * 20.0f)) * 0.6f;
     if (G.cam_ovr) { *eye = G.cam_eye; *pitch = G.cam_pitch; *yaw = G.cam_yaw; *roll = G.cam_roll; return; }
+    if (g_dead && p->kill_timer < 0) { *eye = g_head; *pitch = g_death_pitch; *yaw = g_death_yaw; *roll = 0; return; }
     float r = maxf(minf(sinf(p->shake / 2.0f * DEG2RAD) * 2.5f * minf(p->injuries + 0.25f, 3.0f), 8.0f), -8.0f);
     float shake = p->camera_shake;
     *eye = v3add(p->pos, v3(0, up + player_eye_height(), 0));
