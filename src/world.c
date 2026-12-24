@@ -11,8 +11,6 @@
 
 #define RS (8.0f / 2048.0f)
 
-/* ---------------------------------------------------------------- loader thread */
-
 static void loader_main(void *arg)
 {
     World *w = (World *)arg;
@@ -45,8 +43,6 @@ static void loader_main(void *arg)
         plat_mutex_unlock(w->mx);
     }
 }
-
-/* ---------------------------------------------------------------- creation */
 
 static float box_dist_xz(const float *mn, const float *mx, vec3 p)
 {
@@ -192,7 +188,7 @@ static void add_room_doors(World *w)
                 d->keycard = key;
                 if (!strcmp(code, "@ACC")) str_copy(d->code, w->access_code, sizeof(d->code));
                 else if (!strcmp(code, "@AC3")) {
-                    /* room2tunnel's door: (AccessCode * 3) Mod 10000, at least 1000 (Document SCP-372) */
+
                     int c3 = (atoi(w->access_code) * 3) % 10000;
                     snprintf(d->code, sizeof(d->code), "%d", c3 < 1000 ? c3 + 1000 : c3);
                 }
@@ -209,8 +205,10 @@ static void add_room_doors(World *w)
                     int b;
                     for (b = 0; b < 2; b++) {
                         if (bt[b * 4 + 3] < 0.0f) { d->has_btn[b] = 0; continue; }
-                        d->btn[b] = world_room_point(w, i, bt[b * 4], bt[b * 4 + 1], bt[b * 4 + 2]);
-                        d->btn_yaw[b] = wrap_angle(bt[b * 4 + 3] + w->rooms[i].yaw);
+                        float bx, bz;
+                        rot_xz((float)d->angle, bt[b * 4], bt[b * 4 + 2], &bx, &bz);
+                        d->btn[b] = v3(d->pos.x + bx, d->pos.y + bt[b * 4 + 1], d->pos.z + bz);
+                        d->btn_yaw[b] = wrap_angle(bt[b * 4 + 3] + (float)d->angle);
                         d->has_btn[b] = 1;
                     }
                 }
@@ -271,7 +269,7 @@ World *world_create(const char *seed, int intro, int map_size)
         r->yaw = (float)mr->angle;
         room_bounds(w, i);
     }
-    /* access code (AccessCode = 0 until set, then 4 random digits) */
+
     {
         int code = 0, i, k = 1;
         for (i = 0; i < 4; i++, k *= 10) code += Rand(1, 9) * k;
@@ -299,7 +297,7 @@ static void tpl_unload(World *w, int ti)
     WTpl *t = &w->tpl[ti];
     int i;
     if (t->texbuf) {
-        /* (an upload stopped half way: its textures' temporary references) */
+
         for (i = 0; i < t->up_next && i < (int)t->room.hdr.num_textures; i++) {
             char name[33];
             memcpy(name, t->room.tex_names[i], 32);
@@ -342,13 +340,8 @@ void world_destroy(World *w)
     free(w);
 }
 
-/* ---------------------------------------------------------------- streaming */
+#define UPLOAD_BUDGET 0.003
 
-#define UPLOAD_BUDGET 0.003      /* s of room uploading a frame while walking */
-
-/* A read room onto the GPU: its textures, then its vertex buffers. While walking (budget > 0) it is spread over frames,
- * textures until the budget is spent and the buffers in a frame of their own, instead of a whole room in one frame
- * (a hitch of tens of ms on the Vita for each room streamed in). 1 when the room is ready. */
 static int finish_upload(World *w, int ti, double budget)
 {
     WTpl *t = &w->tpl[ti];
@@ -366,7 +359,7 @@ static int finish_upload(World *w, int ti, double budget)
         }
     }
     if (budget > 0 && t->up_next == n && n > 0 && plat_time() - t0 > budget * 0.25) {
-        t->up_next = n + 1;                      /* (the buffers next frame) */
+        t->up_next = n + 1;
         w->frame_upload_ms += (plat_time() - t0) * 1000.0;
         return 0;
     }
@@ -414,7 +407,7 @@ void world_stream(World *w, vec3 pos, int blocking, void (*progress)(int done, i
             WTpl *t = &w->tpl[r->tmpl];
             r->dist = box_dist_xz(r->wmin, r->wmax, pos);
             {
-                /* far above or below the room's own height (exit1 reaches 57 units up) */
+
                 float dy = pos.y < r->wmin[1] ? r->wmin[1] - pos.y : (pos.y > r->wmax[1] ? pos.y - r->wmax[1] : 0.0f);
                 if (dy > 20.0f) r->dist += dy;
             }
@@ -460,8 +453,6 @@ void world_stream(World *w, vec3 pos, int blocking, void (*progress)(int done, i
     }
 }
 
-/* ---------------------------------------------------------------- queries */
-
 int world_room_at(const World *w, vec3 p)
 {
     int i, best = -1;
@@ -474,11 +465,11 @@ int world_room_at(const World *w, vec3 p)
         const WRoomBox *r = &w->rbox[i];
         if (p.x >= r->mn[0] && p.x <= r->mx[0] && p.z >= r->mn[2] && p.z <= r->mx[2] && p.y >= r->mn[1] - 0.5f &&
             p.y <= r->mx[1] + 0.5f) {
-            /* nested boxes: the smallest wins (on-grid rooms reach into each other) */
+
             float v = (r->mx[0] - r->mn[0]) * (r->mx[2] - r->mn[2]);
             if (r->grid) {
                 float cx = r->cx - p.x, cz = r->cz - p.z;
-                v = cx * cx + cz * cz;     /* the nearest centre: grid rooms are 8 apart */
+                v = cx * cx + cz * cz;
             }
             if (v < bestv) { bestv = v; best = i; }
         }
@@ -511,14 +502,12 @@ vec3 world_room_point(const World *w, int ri, float lx, float ly, float lz)
 vec3 world_room_point_rs(const World *w, int ri, float x, float y, float z) { return world_room_point(w, ri, x * RS, y * RS, z * RS); }
 float world_room_yaw(const World *w, int ri) { return ri >= 0 && ri < w->nrooms ? w->rooms[ri].yaw : 0.0f; }
 
-/* ---------------------------------------------------------------- doors */
-
 static const float k_leaf[6][2] = {
-    { 1.0f / 160.0f, 1.0f / 160.0f },            /* normal */
-    { 1.0f / 144.0f, -1.0f / 144.0f },           /* big containment (both leaves face the same way) */
-    { 1.0f / 170.0f, 1.0f / 240.0f },            /* heavy */
-    { 1.0f / 324.0f, 1.0f / 324.0f },            /* elevator */
-    { 1.0f / 159.6f, 0.0f },                     /* 914 */
+    { 1.0f / 160.0f, 1.0f / 160.0f },
+    { 1.0f / 144.0f, -1.0f / 144.0f },
+    { 1.0f / 170.0f, 1.0f / 240.0f },
+    { 1.0f / 324.0f, 1.0f / 324.0f },
+    { 1.0f / 159.6f, 0.0f },
     { 0.0f, 0.0f },
 };
 
@@ -526,7 +515,7 @@ static void leaf_xf(const WDoor *d, int leaf, mat4 *out)
 {
     float off = k_leaf[d->dir % 6][leaf] * RAD2DEG * (1.0f - cosf(d->openstate * DEG2RAD)), zoff = 0;
     float yaw = (float)d->angle + ((leaf == 1 && d->dir != DOOR_BIG) ? 180.0f : 0.0f);
-    if (leaf == 1 && d->stuck > 0) { off = d->stuck; zoff = 5.0f * RS; }     /* (MoveEntity 120, 0, 5 in the room's scale) */
+    if (leaf == 1 && d->stuck > 0) { off = d->stuck; zoff = 5.0f * RS; }
     *out = m4_mul(m4_mul(m4_translate(d->pos.x, d->pos.y, d->pos.z), m4_yaw(yaw)), m4_translate(off, 0, zoff));
 }
 
@@ -633,7 +622,7 @@ void world_update_doors(World *w, float dt, vec3 *player, int *door_hit_player)
             }
         } else if (d->openstate > 0.0f) {
             d->openstate = maxf(0.0f, d->openstate - f * rate);
-            /* push the player out of a closing doorway */
+
             if (player && d->openstate > 0.0f) {
                 float along, across, lx, lz;
                 rot_xz(-(float)d->angle, player->x - d->pos.x, player->z - d->pos.z, &lx, &lz);
@@ -655,7 +644,7 @@ int world_door_near(World *w, vec3 p, float maxd)
 {
     int i, best = -1;
     float bd2 = maxd * maxd;
-    /* (squared, with the cheap axis rejects first: asked ~17 times a frame over every door) */
+
     for (i = 0; i < w->ndoors; i++) {
         const vec3 q = w->doors[i].pos;
         float dx = p.x - q.x, dz, dy, d2;
@@ -697,8 +686,6 @@ int world_door_button(World *w, vec3 eye, vec3 fwd, float maxd, int *which)
     }
     return best;
 }
-
-/* ---------------------------------------------------------------- collision */
 
 void world_gather(World *w, const float qmin[3], const float qmax[3], int doors)
 {
@@ -813,10 +800,6 @@ int world_pick(World *w, vec3 a, vec3 b, float *t, vec3 *n)
     return coll_ray(a, b, t, n);
 }
 
-/* nothing between a and b: as !world_pick, but the line in pieces of up to 2 m, each with the triangles round it
- * alone, the nearest first, stopping at the first one hit. world_pick takes every triangle in the line's bounding box:
- * for SCP-096 or a guard looking 20..30 m across the facility that was every room in a square of that size (and the
- * soup could overflow, dropping walls); in pieces it is the rooms along the line, and a wall near the start ends it. */
 int world_visible(World *w, vec3 a, vec3 b)
 {
     vec3 d = v3sub(b, a);
@@ -849,11 +832,6 @@ int world_floor_metal(World *w, vec3 pos)
     return 0;
 }
 
-/* ---------------------------------------------------------------- lights + drawing */
-
-/* TempLightVolume (UpdateRooms): every light of the rooms round the player within HideDistance (15), its intensity
- * ((r + g + b) / 3) squared, fading out with the distance; the sum / 4.5, at least 1. Main.bb scales the fog range and
- * the camera's range by LightVolume, which follows it (CurveValue 50): the lit offices and halls are seen farther. */
 float world_light_volume(World *w, vec3 pos)
 {
     float sum = 0.0f;
@@ -938,20 +916,15 @@ void world_draw_doors(World *w)
     }
 }
 
-/* the glow of the room lights (AddLight's sprites: light1, additive) */
-/* AddLightCones: the rooms with "usevolumelighting" (room049, room513, room966, tunnel) show a faint cone of light in
- * the light's colour under each lamp in sight (lightcone, alpha 0.15, added), shimmering with the lamp */
 static int uses_light_cones(const World *w, int ri)
 {
     const char *n = world_room_name(w, ri);
     return !strcmp(n, "tunnel") || !strcmp(n, "room049") || !strcmp(n, "room513") || !strcmp(n, "room966");
 }
 
-/* the flickering lamps of those rooms spark now and then (LightFlicker > 4, Rand(400) a frame: a burst of sparks,
- * Light1..3, and the LightConeSpark flash on the ceiling round the lamp for 10 ticks) */
 static struct { int room, light; float t; vec3 p; } g_spark[6];
-static int g_steady_lights;              /* in the intro's cell block ("173") every lamp glows steady */
-static float g_spark_odds = 400.0f;      /* (PC: SCP_SPARKS=n makes them 1 in n) */
+static int g_steady_lights;
+static float g_spark_odds = 400.0f;
 
 static void light_spark(World *w, int ri, int li, vec3 p)
 {
@@ -980,7 +953,7 @@ static void draw_sparks(void)
         if (g_spark[k].t >= 10.0f) { g_spark[k].t = 0.0f; continue; }
         if (!t) t = img_get("gfx/particle.png", TEXF_CLAMP);
         if (!any) { spr_begin(1); any = 1; }
-        /* (a 2 x 2 sprite facing down at the lamp, 0.05 above it) */
+
         c = v3add(g_spark[k].p, v3(0, 0.05f, 0));
         q[0] = v3(c.x - 1.0f, c.y, c.z - 1.0f);
         q[1] = v3(c.x + 1.0f, c.y, c.z - 1.0f);
@@ -1015,7 +988,7 @@ static void draw_light_cones(World *w, vec3 eye, float lim)
             float rnd, sc;
             if (!(r->light_vis & (1u << j)) || v3dist(p, eye) > lim || !gfx_sphere_visible(v3sub(p, v3(0, 0.4f, 0)), 0.8f)) continue;
             rnd = (flick < 5 || g_steady_lights) ? Rnd(0.38f, 0.42f) : (flick < 10 ? Rnd(0.35f, 0.45f) : Rnd(0.3f, 0.5f));
-            sc = (0.005f + maxf((-0.4f + rnd) * 0.025f, 0.0f)) / 0.01f;     /* (the model is at ScaleEntity 0.01) */
+            sc = (0.005f + maxf((-0.4f + rnd) * 0.025f, 0.0f)) / 0.01f;
             model_light_flat(&ml, 1.0f);
             ml.tint[0] = clampf(L->color[0], 0, 1);
             ml.tint[1] = clampf(L->color[1], 0, 1);
@@ -1031,10 +1004,6 @@ static void draw_light_cones(World *w, vec3 eye, float lim)
     draw_sparks();
 }
 
-/* the room lights (AddLight / UpdateRoomLights): a small white sprite on each lamp (LightSprites: light1, 0.13), and
- * the lamp's glow in its colour (LightSprites2: lightsprite, 0.3..0.5 shimmering by how much the light flickers,
- * fading out by 7 units, drawn over everything while the lamp is in sight: the sight is tested every 8 frames, as
- * UpdateRoomLightsTimer does). None while the lights are out. */
 static void draw_light_sprites(World *w, vec3 eye)
 {
     static const Tex *small, *glow;
@@ -1063,7 +1032,7 @@ static void draw_light_sprites(World *w, vec3 eye)
                 if (pass == 0) { spr_billboard(small, p, 0.26f, 0.0f, COL_WHITE); continue; }
                 if (!bit) continue;
                 if ((tick + (unsigned)(i * 7 + j)) % 8u == 0u) {
-                    /* (EntityVisible from the eye to the lamp: just short of it, not to hit the fitting) */
+
                     vec3 v = v3sub(p, eye);
                     vec3 q = d > 0.2f ? v3sub(p, v3scale(v, 0.15f / d)) : p;
                     if (world_visible(w, eye, q)) r->light_vis |= bit;
@@ -1080,7 +1049,7 @@ static void draw_light_sprites(World *w, vec3 eye)
                 a = 1.0f - clampf((d + 0.5f) / 7.5f, 0.0f, 1.0f);
                 if (a <= 0.0f) continue;
                 h = (unsigned)(i * 2654435761u) ^ (unsigned)(j * 40503u);
-                flick = (int)(h % 10u) + 1;                      /* (LightFlicker: Rand(1, 10)) */
+                flick = (int)(h % 10u) + 1;
                 {
                     float s = (flick < 5 || g_steady_lights) ? Rnd(0.38f, 0.42f) : (flick < 10 ? Rnd(0.35f, 0.45f) : Rnd(0.3f, 0.5f));
                     Col c = col4((int)(clampf(L->color[0], 0, 1) * 255.0f), (int)(clampf(L->color[1], 0, 1) * 255.0f),
@@ -1093,7 +1062,6 @@ static void draw_light_sprites(World *w, vec3 eye)
     spr_end();
 }
 
-/* the rooms in view this frame (world_draw_opaque fills it for the two later passes) */
 static int g_vis_rooms[256], g_nvis_rooms;
 
 void world_draw_opaque(World *w, vec3 eye)
@@ -1113,14 +1081,12 @@ void world_draw_opaque(World *w, vec3 eye)
     world_draw_doors(w);
 }
 
-/* the alpha-tested surfaces (leaves, grates), after everything opaque */
 void world_draw_cutout(World *w)
 {
     int k, n = 0, order[256];
     float d[256];
     const float lim = g_cam.fog_far + 0.5f;
-    /* the nearest room first: the leaves behind nearer leaves then fail the depth test before they are shaded
-     * (a discarding shader can still test depth early, it cannot write it early) */
+
     for (k = 0; k < g_nvis_rooms; k++) {
         WRoom *r = &w->rooms[g_vis_rooms[k]];
         WTpl *t = &w->tpl[r->tmpl];
@@ -1137,7 +1103,6 @@ void world_draw_cutout(World *w)
     }
 }
 
-/* the blended surfaces (glass) and the lights' glow */
 void world_draw_alpha(World *w, vec3 eye)
 {
     int i;
