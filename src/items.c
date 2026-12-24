@@ -1,4 +1,3 @@
-/* Items (Items.bb): templates, items in the world, the inventory and what each item does. */
 #include "items.h"
 #include "d1499.h"
 #include "achv.h"
@@ -20,17 +19,17 @@ int g_nitems;
 int g_inv[10];
 
 static int g_inv_open, g_inv_sel, g_inv_move = -1;
-static int g_other = -1, g_other_sel, g_other_move = -1;   /* OtherOpen: the clipboard / wallet looked into */
-static float g_nv_timer;         /* NVTimer: the very fine goggles' data refresh */
-static vec3 g_nv_pos[MAX_NPCS];  /* (NVX, NVY, NVZ) */
+static int g_other = -1, g_other_sel, g_other_move = -1;
+static float g_nv_timer;
+static vec3 g_nv_pos[MAX_NPCS];
 static void use_item(int idx);
-static int g_doc_shown = -1;     /* document read on screen (item index) */
+static int g_doc_shown = -1;
 static int g_radio_on = -1, g_nav_on = -1;
 static int g_radio_ch, g_radio_sound;
-/* the radio's channels (RadioCHN 0..6: each channel's own sound, 6 the static under channel 5) and RadioState */
+
 static int g_rch[7];
 static float g_rs[9];
-static int g_rs3, g_rs4;         /* RadioState3 / RadioState4: the lines said (bits) */
+static int g_rs3, g_rs4;
 
 static void radio_reset(void)
 {
@@ -47,7 +46,7 @@ static void radio_silence(void)
     for (i = 0; i < 7; i++) ch_stop(g_rch[i]);
     ch_stop(g_radio_sound);
 }
-static int g_use_item = -1;      /* the first aid kit being used (its state: how far) */
+static int g_use_item = -1;
 
 static int is(const Item *it, const char *temp) { return !strcmp(g_itpl[it->tmpl].temp, temp); }
 static int tis(int tmpl, const char *temp) { return !strcmp(g_itpl[tmpl].temp, temp); }
@@ -97,7 +96,7 @@ static void tmpl_assets(int k)
 static const Tex *inv_image(int k);
 static int box_count(const Item *b);
 static void take_out(int idx);
-/* an item's inventory picture: the empty clipboard has its own (invimg2) */
+
 static const Tex *item_image(const Item *it)
 {
     static const Tex *clip2;
@@ -174,18 +173,17 @@ int item_create_tmpl(int tmpl, vec3 pos)
     it->slot = -1;
     it->alive = 1;
     it->room = G.w ? world_room_at(G.w, pos) : -1;
-    /* batteries start full */
+
     if (tis(tmpl, "nvgoggles") || tis(tmpl, "finenvgoggles") || tis(tmpl, "radio") || tis(tmpl, "fineradio") ||
         tis(tmpl, "18vradio") || tis(tmpl, "nav") || tis(tmpl, "bat") || tis(tmpl, "18vbat") || tis(tmpl, "killbat"))
         it->state = (float)Rand(100, 1000);
     if (tis(tmpl, "nav") && strstr(g_itpl[tmpl].name, "Ultimate")) it->state = 101;
-    if (tis(tmpl, "supernv")) it->state = 1000;         /* (only SCP-914 makes them: it2\state = 1000) */
+    if (tis(tmpl, "supernv")) it->state = 1000;
     it->alpha = 1.0f;
     if (tis(tmpl, "clipboard") || tis(tmpl, "wallet")) it->slots = 10;
     return i;
 }
 
-/* the name shown: a cup from SCP-294 is "Cup of ..." */
 const char *item_name(const Item *it)
 {
     const char *c = !strcmp(g_itpl[it->tmpl].temp, "cup") ? scp294_cup_name(it) : NULL;
@@ -235,7 +233,7 @@ void items_place_rooms(void)
             if (k >= 0) {
                 char fn[64], fc[16];
                 if (st >= 0) g_items[k].state = st;
-                /* a cup's drink and colour (the cafeteria's orange juice and coffee) */
+
                 if (!strcmp(temp, "cup") && field_get(item, ',', 6, fn, sizeof(fn)) && fn[0]) {
                     int c, sec = scp294_find(!strncmp(fn, "Cup of ", 7) ? fn + 7 : fn);
                     if (sec >= 0) g_items[k].state2 = (float)(sec + 1);
@@ -333,7 +331,6 @@ void item_put_inside(int box, int idx)
         }
 }
 
-/* out of the clipboard / wallet it is in */
 static void take_out(int idx)
 {
     Item *it = &g_items[idx];
@@ -344,10 +341,6 @@ static void take_out(int idx)
     it->in = 0;
 }
 
-/* ---------------------------------------------------------------- world items */
-
-/* nothing between the eye and the item, but for the last 12 cm: an item lies on a desk or a floor, and its point
- * can be a little inside that surface (as the PC game's pick of the item's own box would not mind) */
 static int item_in_sight(vec3 eye, vec3 pos)
 {
     vec3 to = v3sub(v3add(pos, v3(0, 0.05f, 0)), eye);
@@ -371,7 +364,7 @@ void items_update(void)
         if (!it->alive || it->picked) continue;
         it->dist = v3dist(it->pos, G.pl.pos);
         if (it->drop_speed != 0.0f) {
-            /* falling: down until the floor */
+
             float t;
             vec3 a = it->pos, b = v3add(it->pos, v3(0, it->drop_speed * G.fps_factor - 0.01f, 0));
             if (G.w && world_pick(G.w, v3add(a, v3(0, 0.02f, 0)), b, &t, NULL)) {
@@ -393,7 +386,7 @@ void items_update(void)
     G.closest_item = best;
 #ifndef __vita__
     if (getenv("SCP_AIM_ITEM")) {
-        /* (tests: "frame,tempname": at that frame, look at the nearest such item) */
+
         int fr = 0;
         char tn[32] = "";
         if (sscanf(getenv("SCP_AIM_ITEM"), "%d,%31s", &fr, tn) == 2 && (int)G.frame == fr) {
@@ -413,7 +406,7 @@ void items_update(void)
         }
     }
     if (getenv("SCP_DEBUG_PICK") && G.frame % 30 == 0) {
-        /* (tests: the items near the player, how far and how far off the view) */
+
         for (i = 0; i < g_nitems; i++) {
             Item *it = &g_items[i];
             vec3 to;
@@ -437,11 +430,11 @@ void items_update(void)
             Item *it = &g_items[best];
             const char *t0 = g_itpl[it->tmpl].temp;
             int can = 1, s;
-            if (!strcmp(t0, "1123")) { events_touch_1123(); can = 0; }    /* (PickItem returns: it stays) */
+            if (!strcmp(t0, "1123")) { events_touch_1123(); can = 0; }
             else if (G.wearing_hazmat) { player_msg("You cannot pick up any items while wearing a hazmat suit.", 5); can = 0; }
             else if (!strcmp(t0, "veryfinevest")) { player_msg("The vest is too heavy to pick up.", 6); can = 0; }
             else if (!strncmp(t0, "hazmatsuit", 10) || !strcmp(t0, "vest") || !strcmp(t0, "finevest")) {
-                /* one suit or vest at a time, not both */
+
                 int hz = !strncmp(t0, "hazmatsuit", 10);
                 for (s = 0; s < 10 && can; s++) {
                     const char *u;
@@ -464,13 +457,13 @@ void items_update(void)
                 snprintf(rel, sizeof(rel), "Interact/PickItem%d", clampi(g_itpl[it->tmpl].sound, 0, 3));
                 snd_play(snd_get(rel), 1.0f, 0, 0);
                 if (!strcmp(t, "killbat")) {
-                    /* it is charged: the shock kills */
+
                     G.pl.light_flash = 1.0f;
                     snd_play(snd_get("Room/Intro/Light2"), 1.0f, 0, 0);
                     player_kill("Subject D-9341 found dead inside SCP-914's output booth next to what appears to be an ordinary nine-volt battery. The subject is covered in severe electrical burns, and assumed to be killed via an electrical shock caused by the battery. The battery has been stored for further study.");
                 }
                 if (!strncmp(t, "firstaid", 8) || !strcmp(t, "finefirstaid") || !strcmp(t, "veryfinefirstaid")) it->state = 0;
-                if (!strncmp(t, "hazmatsuit", 10) || !strcmp(t, "vest") || !strcmp(t, "finevest")) use_item(best);   /* (SelectedItem = item: put on) */
+                if (!strncmp(t, "hazmatsuit", 10) || !strcmp(t, "vest") || !strcmp(t, "finevest")) use_item(best);
                 if (!strcmp(t, "scp148")) achv_give(ACHV_148);
                 else if (!strcmp(t, "scp513")) achv_give(ACHV_513);
                 else if (!strcmp(t, "scp860")) achv_give(ACHV_860);
@@ -504,7 +497,7 @@ void items_draw(void)
         world_model_light(G.w, it->pos, &l);
         model_draw_tex(t->mdl, &xf, &l, t->override);
         if (!strcmp(t->temp, "cup") && it->alpha != 0.0f) {
-            /* the drink (LiquidObj: cupliquid.x coloured, see-through by alpha, unlit when it glows) */
+
             static Model *liquid;
             if (!liquid) liquid = model_get("items/cupliquid");
             if (liquid) {
@@ -518,8 +511,6 @@ void items_draw(void)
         }
     }
 }
-
-/* ---------------------------------------------------------------- using items */
 
 static void drop(int idx)
 {
@@ -536,7 +527,7 @@ static void drop(int idx)
     it->picked = 0;
     it->slot = -1;
     {
-        /* DropItem: what is worn comes off */
+
         const char *t = g_itpl[it->tmpl].temp;
         int worn = 1;
         if (!strcmp(t, "gasmask") || !strcmp(t, "supergasmask") || !strcmp(t, "gasmask3")) G.wearing_gasmask = 0;
@@ -546,7 +537,7 @@ static void drop(int idx)
         else if (!strcmp(t, "finenvgoggles") && G.wearing_nvg == 3) G.wearing_nvg = 0;
         else if (!strcmp(t, "scp714")) G.wearing_714 = 0;
         else if (!strcmp(t, "scp1499") || !strcmp(t, "super1499")) G.wearing_1499 = 0;
-        else if (!strcmp(t, "scp427")) ;                  /* (the locket: I_427\Using) */
+        else if (!strcmp(t, "scp427")) ;
         else worn = 0;
         if (worn) it->state2 = 0;
     }
@@ -564,7 +555,6 @@ static int wear_toggle(int *flag, int value, const char *on, const char *off)
     return 1;
 }
 
-/* CanUseItem: what is worn that keeps it from being used (the headgear one only says so in the game: never shown) */
 static int can_use(int hazmat_ok, int mask_ok)
 {
     if (!hazmat_ok && G.wearing_hazmat) { player_msg("You can't use that item while wearing a hazmat suit.", 5); return 0; }
@@ -572,7 +562,6 @@ static int can_use(int hazmat_ok, int mask_ok)
     return 1;
 }
 
-/* SCP-1162's nostalgia: NostalgiaCancer1-5 (the ticket, the coin) or 6-10 (the badges, the key, the hearing) */
 static void nostalgia(int lo)
 {
     char rel[40];
@@ -588,7 +577,7 @@ static void use_item(int idx)
     if (!strcmp(t, "paper") || !strcmp(t, "oldpaper") || !strcmp(t, "ticket") || !strcmp(t, "badge")) {
         if (g_itpl[it->tmpl].doc[0]) { g_doc_shown = idx; g_inv_open = 0; }
         if (it->state == 0) {
-            /* the first look (SelectedItem\state) */
+
             if (!strcmp(t, "ticket")) { player_msg("\"Hey, I remember this movie!\"", 10); nostalgia(1); it->state = 1; }
             else if (!strcmp(t, "badge")) {
                 nostalgia(6);
@@ -610,7 +599,7 @@ static void use_item(int idx)
         if (!strcmp(t, "key")) {
             if (it->state == 0) { nostalgia(6); player_msg("\"Isn't this the key to that old shack? The one where I... No, it can't be.\"", 10); }
             it->state = 1;
-            G.selected_item = -1;                          /* (SelectedItem = Null: it is only looked at) */
+            G.selected_item = -1;
         }
         if (!strcmp(t, "coin")) {
             if (it->state == 0) nostalgia(1);
@@ -632,7 +621,7 @@ static void use_item(int idx)
         if (G.wearing_hazmat) { player_msg("You need to take off the hazmat suit in order to put on the goggles.", 5); return; }
         if (G.wearing_nvg) { G.wearing_nvg = 0; player_msg("You removed the goggles.", 5); it->state2 = 0; }
         else {
-            /* 1 normal, 2 super (no battery), 3 fine (sees through walls: shows NPCs) */
+
             G.wearing_nvg = !strcmp(t, "nvgoggles") ? 1 : (!strcmp(t, "supernv") ? 2 : 3);
             it->state2 = 1;
             player_msg("You put on the goggles.", 5);
@@ -640,7 +629,7 @@ static void use_item(int idx)
         return;
     }
     if (!strcmp(t, "vest") || !strcmp(t, "finevest") || !strncmp(t, "hazmatsuit", 10)) {
-        /* putting it on or taking it off takes a while (the bar; off, it is dropped) */
+
         if (!strncmp(t, "hazmatsuit", 10) && G.wearing_vest) { player_msg("You are not able to wear a vest and a hazmat suit at the same time.", 5); return; }
         if (strncmp(t, "hazmatsuit", 10) && G.wearing_hazmat) { player_msg("You are not able to wear a vest and a hazmat suit at the same time.", 5); return; }
         g_use_item = idx;
@@ -657,12 +646,12 @@ static void use_item(int idx)
         if (G.wearing_hazmat) { player_msg("You are not able to wear SCP-1499 and a hazmat suit at the same time.", 5); return; }
         snprintf(rel, sizeof(rel), "Interact/PickItem%d", clampi(g_itpl[it->tmpl].sound, 0, 3));
         snd_play(snd_get(rel), 1.0f, 0, 0);
-        if (G.wearing_1499) { G.wearing_1499 = 0; it->state2 = 0; }      /* (the dimension lets go on its next update) */
+        if (G.wearing_1499) { G.wearing_1499 = 0; it->state2 = 0; }
         else {
             int k;
             G.wearing_1499 = !strcmp(t, "scp1499") ? 1 : 2;
             it->state2 = 1;
-            /* the gas mask and the goggles come off */
+
             G.wearing_gasmask = 0;
             G.wearing_nvg = 0;
             for (k = 0; k < g_nitems; k++) {
@@ -683,14 +672,14 @@ static void use_item(int idx)
     if (!strcmp(t, "firstaid") || !strcmp(t, "finefirstaid") || !strcmp(t, "firstaid2")) {
         if (p->injuries <= 0 && p->bloodloss <= 0) { player_msg("You do not need to use a first aid kit right now.", 5); return; }
         if (!can_use(0, 1)) return;
-        /* bandaging: crouched, a bar filling (state + FPSfactor / 5 to 100) */
+
         g_use_item = idx;
         it->state = 0;
         g_inv_open = 0;
         return;
     }
     if (!strcmp(t, "veryfinefirstaid")) {
-        /* the Strange Bottle: one of five */
+
         if (!can_use(0, 0)) return;
         switch (Rand(1, 5)) {
         case 1: p->injuries = 3.5f; player_msg("You started bleeding heavily.", 7); break;
@@ -744,7 +733,7 @@ static void use_item(int idx)
     if (!strcmp(t, "scp500death")) {
         if (!can_use(0, 0)) return;
         player_msg("You swallowed the pill.", 7);
-        if (G.i427_timer < 70.0f * 360.0f) G.i427_timer = 70.0f * 360.0f;      /* (what SCP-427 does in six minutes) */
+        if (G.i427_timer < 70.0f * 360.0f) G.i427_timer = 70.0f * 360.0f;
         item_remove(idx);
         return;
     }
@@ -808,7 +797,7 @@ static void use_item(int idx)
         return;
     }
     if (!strcmp(t, "cigarette")) {
-        /* the first time one of six (two of them throw it away), then "unable to get lit" */
+
         static const char *const m[6] = { "\"I don't have anything to light it with. Umm, what about that... Nevermind.\"", "You are unable to get lit.",
                                            "\"I quit that a long time ago.\"", "\"Even if I wanted one, I have nothing to light it with.\"",
                                            "\"Could really go for one now... Wish I had a lighter.\"", "\"Don't plan on starting, even at a time like this.\"" };
@@ -841,7 +830,7 @@ static void use_item(int idx)
         int k, have = 0;
         snd_play(snd_get("SCP/513/Bell1"), 1.0f, 0, 0);
         G.pl.sound_volume = maxf(G.pl.sound_volume, 6.0f);
-        /* Curr5131: ringing it calls SCP-513-1 (once; it stays) */
+
         for (k = 0; k < g_nnpcs; k++)
             if (g_npcs[k].alive && g_npcs[k].type == NPC_5131) have = 1;
         if (!have) {
@@ -851,7 +840,7 @@ static void use_item(int idx)
         return;
     }
     if (!strcmp(t, "scp1025")) {
-        /* a page at random, and its disease (not with SCP-714 on) */
+
         it->state = (float)Rand(0, 5);
         achv_give(ACHV_1025);
         if (!G.wearing_714) G.scp1025[(int)it->state] = maxf(1.0f, G.scp1025[(int)it->state]);
@@ -865,7 +854,7 @@ static void use_item(int idx)
         return;
     }
     if (it->slots > 0) {
-        /* an inventory of its own (OtherOpen) */
+
         g_other = idx;
         g_other_sel = 0;
         g_other_move = -1;
@@ -875,14 +864,13 @@ static void use_item(int idx)
     player_msg("Nothing happens.", 3);
 }
 
-/* puts a battery into a device (Triangle: move / combine) */
 static void combine(int from, int onto)
 {
     Item *a = &g_items[from], *b = &g_items[onto];
     const char *ta = g_itpl[a->tmpl].temp, *tb = g_itpl[b->tmpl].temp;
     int bat = !strcmp(ta, "bat") || !strcmp(ta, "18vbat") || !strcmp(ta, "killbat");
     if (is_box(b->tmpl)) {
-        /* documents onto the clipboard, cards and coins into the wallet */
+
         static const char *const ok[] = { "paper", "key1", "key2", "key3", "key4", "key5", "key6", "misc", "oldpaper", "badge",
                                           "ticket", "25ct", "coin", "key", "scp860", NULL };
         const char *na = g_itpl[a->tmpl].name;
@@ -943,8 +931,6 @@ static void combine(int from, int onto)
     player_msg("You cannot combine these two items.", 5);
 }
 
-/* the clipboard / wallet open (OtherOpen): its slots in rows of five; X uses (reads, holds) what is in a slot and
- * closes it, Triangle moves within it, Square drops onto the floor (and closes it, as the game), O closes */
 static void other_slot_xy(int s, int n, float *x, float *y)
 {
     int rows = (n + 4) / 5;
@@ -985,7 +971,7 @@ static void other_update(void)
     }
     idx = b->sub[g_other_sel] - 1;
     if ((in->pressed & (BTN_CROSS | BTN_TRIANGLE)) && g_other_move >= 0) {
-        /* into another slot of it: only an empty one */
+
         if (g_other_move != g_other_sel) {
             if (idx < 0) { b->sub[g_other_sel] = b->sub[g_other_move]; b->sub[g_other_move] = 0; }
             else player_msg("You cannot combine these two items.", 5);
@@ -1032,12 +1018,98 @@ static void other_draw(void)
               col4(200, 200, 200, 255), 1);
 }
 
+static void use_from_inventory(int idx)
+{
+    const char *t = g_itpl[g_items[idx].tmpl].temp;
+    int snd = g_itpl[g_items[idx].tmpl].sound;
+    if (snd != 66 && strcmp(t, "scp1499") && strcmp(t, "super1499") && !(G.wearing_hazmat && strncmp(t, "hazmatsuit", 10))) {
+        char rel[32];
+        snprintf(rel, sizeof(rel), "Interact/PickItem%d", clampi(snd, 0, 3));
+        snd_play(snd_get(rel), 1.0f, 0, 0);
+    }
+    use_item(idx);
+}
+
+static int g_drag = -1, g_drag_moved, g_tap_slot = -1;
+static float g_drag_x0, g_drag_y0, g_drag_x, g_drag_y;
+static double g_tap_time;
+
+static int slot_at(float tx, float ty)
+{
+    int s;
+    for (s = 0; s < 10; s++) {
+        float x = 235.0f + (float)(s % 5) * 105.0f, y = 202.0f + (float)(s / 5) * 140.0f;
+        if (tx >= x && tx < x + 70 && ty >= y && ty < y + 70) return s;
+    }
+    return -1;
+}
+
+static void inventory_touch(void)
+{
+    const Input *in = &G.in;
+    if (in->pressed) g_drag = -1;
+    if (in->touch_down) {
+        int s = slot_at(in->tx[0], in->ty[0]);
+        if (s >= 0) {
+            g_inv_sel = s;
+            g_inv_move = -1;
+            if (g_inv[s] >= 0) {
+                g_drag = s;
+                g_drag_moved = 0;
+                g_drag_x0 = g_drag_x = in->tx[0];
+                g_drag_y0 = g_drag_y = in->ty[0];
+            }
+        } else if (in->tx[0] < 200 || in->tx[0] > 760 || in->ty[0] < 160 || in->ty[0] > 450) {
+            g_inv_open = 0;
+            g_inv_move = -1;
+        }
+        return;
+    }
+    if (g_drag < 0) return;
+    if (in->ntouch > 0) {
+        int s;
+        g_drag_x = in->tx[0];
+        g_drag_y = in->ty[0];
+        if (fabsf(g_drag_x - g_drag_x0) > 14.0f || fabsf(g_drag_y - g_drag_y0) > 14.0f) g_drag_moved = 1;
+        s = slot_at(g_drag_x, g_drag_y);
+        if (s >= 0) g_inv_sel = s;
+        return;
+    }
+    {
+
+        int a = g_drag, b = slot_at(g_drag_x, g_drag_y), idx = g_inv[a];
+        g_drag = -1;
+        if (idx < 0) return;
+        if (!g_drag_moved) {
+
+            if (g_tap_slot == a && G.time - g_tap_time < 0.45) { g_tap_slot = -1; use_from_inventory(idx); }
+            else { g_tap_slot = a; g_tap_time = G.time; }
+            return;
+        }
+        g_tap_slot = -1;
+        if (b >= 0) {
+            if (b == a) return;
+            if (g_inv[b] >= 0) combine(idx, g_inv[b]);
+            else { g_inv[b] = idx; g_inv[a] = -1; }
+        } else if (g_drag_x < 200 || g_drag_x > 760 || g_drag_y < 160 || g_drag_y > 450) {
+            const Item *it = &g_items[idx];
+            const char *t = g_itpl[it->tmpl].temp;
+
+            if (it->state2 > 0 && (strstr(t, "vest") || strstr(t, "hazmat") || strstr(t, "1499"))) {
+                player_msg("Double click on this item to take it off.", 5);
+                return;
+            }
+            drop(idx);
+            g_inv_open = 0;
+        }
+    }
+}
+
 void inventory_update(void)
 {
     const Input *in = &G.in;
     Player *p = &G.pl;
-    /* bandaging (the first aid kit held): crouched and still, the bar filling for ~7 s; O puts it away (the
-     * bandaging done so far stays: SelectedItem\state) */
+
     if (g_use_item >= 0) {
         Item *it = &g_items[g_use_item];
         const char *t = g_itpl[it->tmpl].temp;
@@ -1046,7 +1118,7 @@ void inventory_update(void)
         p->curr_speed = curve_value(0, p->curr_speed, 5.0f);
         if (in->pressed & BTN_CIRCLE) { g_use_item = -1; return; }
         if (vest || hazmat) {
-            /* the vest: FPSfactor / 2 (the heavy one / 2.5), the hazmat suit / 4 */
+
             it->state = minf(it->state + G.fps_factor / (hazmat ? 4.0f : (!strcmp(t, "finevest") ? 2.5f : 2.0f)), 100.0f);
             if (it->state >= 100.0f) {
                 char rel[32];
@@ -1096,7 +1168,7 @@ void inventory_update(void)
                     p->injuries = 0.5f;
                 }
                 if (!strcmp(t, "firstaid2")) {
-                    /* the blue kit: one of six */
+
                     switch (Rand(1, 6)) {
                     case 1: p->superman = 1; player_msg("You have becomed overwhelmedwithadrenalineholyshitWOOOOOO~!", 5); break;
                     case 2: G.set.invert_y = !G.set.invert_y; player_msg("You suddenly find it very difficult to turn your head.", 5); break;
@@ -1113,7 +1185,7 @@ void inventory_update(void)
         return;
     }
     if (g_doc_shown >= 0) {
-        if ((in->pressed & (BTN_CIRCLE | BTN_CROSS | BTN_TRIANGLE)) || in->touch_down) g_doc_shown = -1;   /* (or a tap) */
+        if ((in->pressed & (BTN_CIRCLE | BTN_CROSS | BTN_TRIANGLE)) || in->touch_down) g_doc_shown = -1;
         G.in_menu = g_doc_shown >= 0;
         return;
     }
@@ -1123,6 +1195,7 @@ void inventory_update(void)
         return;
     }
     if (!g_inv_open) {
+        g_drag = -1;
         if ((in->pressed & BTN_TRIANGLE) && p->kill_timer >= 0 && p->playable && !G.is_zombie) { g_inv_open = 1; g_inv_move = -1; }
         else if (in->pressed & BTN_CIRCLE) {
             if (G.selected_item >= 0) G.selected_item = -1;
@@ -1130,9 +1203,9 @@ void inventory_update(void)
             else if (g_nav_on >= 0) g_nav_on = -1;
         }
         G.in_menu = 0;
-        /* radio channels */
+
         if (g_radio_on >= 0 && (in->pressed & (BTN_RIGHT | BTN_LEFT)) && strcmp(g_itpl[g_items[g_radio_on].tmpl].temp, "veryfineradio")) {
-            /* (keys 1-5 in the game: the squelch, the old channel paused) */
+
             int prev = g_radio_ch;
             g_radio_ch = (g_radio_ch + ((in->pressed & BTN_RIGHT) ? 1 : 4)) % 5;
             if (g_radio_ch != prev) {
@@ -1161,22 +1234,10 @@ void inventory_update(void)
         } else
             rep = 0;
     }
-    if (in->touch_down) {
-        int s, hit = 0;
-        for (s = 0; s < 10; s++) {
-            float x = 288.0f + (float)(s % 5) * 80.0f, y = 196.0f + (float)(s / 5) * 90.0f;
-            if (in->tx[0] >= x && in->tx[0] < x + 64 && in->ty[0] >= y && in->ty[0] < y + 64) {
-                if (g_inv_sel == s && g_inv[s] >= 0) use_item(g_inv[s]);
-                g_inv_sel = s;
-                hit = 1;
-            }
-        }
-        /* a tap well away from the slots closes it */
-        if (!hit && (in->tx[0] < 250 || in->tx[0] > 730 || in->ty[0] < 150 || in->ty[0] > 400)) { g_inv_open = 0; g_inv_move = -1; }
-    }
+    inventory_touch();
     if (in->pressed & BTN_CROSS) {
         if (g_inv_move >= 0) {
-            /* place the moved item: swap, or combine onto the item there */
+
             int a = g_inv_move, b = g_inv_sel;
             if (a != b) {
                 if (g_inv[b] >= 0) combine(g_inv[a], g_inv[b]);
@@ -1184,7 +1245,7 @@ void inventory_update(void)
             }
             g_inv_move = -1;
         } else if (g_inv[g_inv_sel] >= 0)
-            use_item(g_inv[g_inv_sel]);
+            use_from_inventory(g_inv[g_inv_sel]);
     }
     if ((in->pressed & BTN_TRIANGLE) && g_inv_open) {
         if (g_inv_move < 0 && g_inv[g_inv_sel] >= 0) g_inv_move = g_inv_sel;
@@ -1207,33 +1268,34 @@ void inventory_draw(void)
     if (g_other >= 0) { other_draw(); return; }
     if (!g_inv_open) return;
     ui_rect(0, 0, 960, 544, col4(0, 0, 0, 110));
+    const Tex *white = img_get("gfx/menu/menuwhite.jpg", TEXF_CLAMP), *black = img_get("gfx/menu/menublack.jpg", TEXF_CLAMP);
     for (s = 0; s < 10; s++) {
-        float x = 288.0f + (float)(s % 5) * 80.0f, y = 196.0f + (float)(s / 5) * 90.0f;
+        float x = 235.0f + (float)(s % 5) * 105.0f, y = 202.0f + (float)(s / 5) * 140.0f;
         int idx = g_inv[s];
-        ui_rect(x, y, 64, 64, col4(0, 0, 0, 200));
-        ui_frame(x, y, 64, 64, s == g_inv_sel ? 3.0f : 1.0f, s == g_inv_move ? col4(255, 200, 0, 255) : COL_WHITE);
-        if (idx >= 0) {
-            Item *it = &g_items[idx];
-            ui_image(item_image(it), x + 2, y + 2, 60, 60, COL_WHITE);
-            if (it->state2 > 0 && (is(it, "gasmask") || is(it, "supergasmask") || is(it, "gasmask3") || !strncmp(g_itpl[it->tmpl].temp, "nvg", 3) ||
-                                   is(it, "supernv") || is(it, "finenvgoggles") || is(it, "vest") || is(it, "finevest") ||
-                                   !strncmp(g_itpl[it->tmpl].temp, "hazmat", 6) || is(it, "scp714") || is(it, "scp1499") || is(it, "super1499") || is(it, "scp427")))
-                ui_frame(x + 2, y + 2, 60, 60, 2, col4(0, 200, 0, 255));
-        }
+
+        if (idx >= 0 && g_items[idx].state2 > 0 && (is(&g_items[idx], "gasmask") || is(&g_items[idx], "supergasmask") || is(&g_items[idx], "gasmask3") || !strncmp(g_itpl[g_items[idx].tmpl].temp, "nvg", 3) ||
+                                   is(&g_items[idx], "supernv") || is(&g_items[idx], "finenvgoggles") || is(&g_items[idx], "vest") || is(&g_items[idx], "finevest") ||
+                                   !strncmp(g_itpl[g_items[idx].tmpl].temp, "hazmat", 6) || is(&g_items[idx], "scp714") || is(&g_items[idx], "scp1499") || is(&g_items[idx], "super1499") || is(&g_items[idx], "scp427"))) ui_rect(x - 3, y - 3, 76, 76, col4(200, 200, 200, 255));
+        if (s == g_inv_sel) ui_rect(x - 2, y - 2, 74, 74, col4(255, 0, 0, 255));
+        ui_image_uv(white, x, y, 70, 70, 0, 0, 70 / 256.0f, 70 / 256.0f, COL_WHITE);
+        ui_image_uv(black, x + 3, y + 3, 64, 64, 0, 0, 64 / 256.0f, 64 / 256.0f, COL_WHITE);
+        if (s == g_inv_move) ui_frame(x, y, 70, 70, 3, col4(255, 200, 0, 255));
+        if (idx >= 0 && !(s == g_drag && g_drag_moved)) ui_image(item_image(&g_items[idx]), x + 3, y + 3, 64, 64, COL_WHITE);
     }
+    if (g_drag >= 0 && g_drag_moved && g_inv[g_drag] >= 0)
+        ui_image(item_image(&g_items[g_inv[g_drag]]), g_drag_x - 32, g_drag_y - 32, 64, 64, COL_WHITE);
     if (g_inv[g_inv_sel] >= 0) {
         const Item *it = &g_items[g_inv[g_inv_sel]];
-        text_draw(FONT_MED, 480, 160, item_name(it), COL_WHITE, 1);
+
+        text_draw(FONT_SMALL, 270.0f + (float)(g_inv_sel % 5) * 105.0f, 292.0f + (float)(g_inv_sel / 5) * 140.0f, item_name(it), COL_WHITE, 1);
         if (it->state > 0 && (strstr(g_itpl[it->tmpl].temp, "nv") || strstr(g_itpl[it->tmpl].temp, "radio") || !strcmp(g_itpl[it->tmpl].temp, "nav"))) {
             snprintf(buf, sizeof(buf), "battery %d%%", (int)minf(100.0f, it->state / (strstr(g_itpl[it->tmpl].temp, "nv") ? 10.0f : 1.0f)));
-            text_draw(FONT_SMALL, 480, 380, buf, col4(200, 200, 200, 255), 1);
+            text_draw(FONT_SMALL, 480, 160, buf, col4(200, 200, 200, 255), 1);
         }
     }
     text_draw(FONT_SMALL, 480, 470, g_inv_move >= 0 ? "X / Triangle  place or combine   O cancel" : "X  use / read   Triangle  move / combine   Square  drop   O  close",
               col4(200, 200, 200, 255), 1);
 }
-
-/* ---------------------------------------------------------------- overlays */
 
 static void ui_line(float x0, float y0, float x1, float y1, Col c)
 {
@@ -1251,7 +1313,6 @@ static void ui_ring(float cx, float cy, float r, Col c)
     }
 }
 
-/* (a line clipped to the navigator's screen) */
 static void nav_hline(float x0, float x1, float y, const float *win, Col c)
 {
     if (y < win[1] || y > win[3]) return;
@@ -1266,11 +1327,6 @@ static void nav_vline(float x, float y0, float y1, const float *win, Col c)
     if (y1 > y0) ui_rect(x, y0, 1.5f, y1 - y0, c);
 }
 
-/* the S-NAV: its 434 x 509 picture at the game's place (the bottom right, its foot below the screen), the map on
- * its screen (270 x 230 at 80, 70): 24 pixels a room, the edges of the rooms that have no neighbour there; the 300
- * and the plain one only the rooms the player has been in ("MAP DATABASE OFFLINE"; the plain one red); the
- * Ultimate rings SCP-173, 106, 096, 049 (and SCP-895 next to its coffin); "ERROR 06" in the pocket dimension,
- * SCP-1499's world and the forest; SCP-895 garbles it; the battery meter */
 static void draw_navigator(Item *it)
 {
     static const Tex *bg;
@@ -1324,7 +1380,7 @@ static void draw_navigator(Item *it)
         ui_line(x2, y2, x3, y3, ink);
     }
     if (ult && ms % 600 < 400) {
-        /* the SCPs within four rooms: a ring as far out as they are (SCP-173's in whole rooms) */
+
         static const struct { int type; const char *name; } k[4] = { { NPC_173, "SCP-173" }, { NPC_106, "SCP-106" }, { NPC_096, "SCP-096" }, { NPC_049, "SCP-049" } };
         int i, j, found = 0;
         const Col c = col4(100, 0, 0, 255);
@@ -1356,7 +1412,6 @@ static void draw_navigator(Item *it)
     }
 }
 
-/* (a channel's sound: started on its own RadioCHN, audible only while it is the one tuned in) */
 static void rplay(int k, const char *rel, int loop)
 {
     ch_stop(g_rch[k]);
@@ -1372,7 +1427,7 @@ static void radio_update_draw(Item *it)
     int vfine = !strcmp(g_itpl[it->tmpl].temp, "veryfineradio"), k;
     float f = G.fps_factor;
     char buf[64];
-    /* the radio in the bottom right corner (its 252 x 590 picture at 0.85); its display at (66, 419) */
+
     const float sc = 0.85f, bx = 960.0f - 252.0f * sc - 4.0f, by = 544.0f - 590.0f * sc, lx = bx + 66.0f * sc, ly = by + 419.0f * sc;
     if (!bg) bg = img_get("gfx/hud/radio.png", TEXF_CLAMP | TEXF_NOMIP);
     ui_image(bg, bx, by, 252.0f * sc, 590.0f * sc, COL_WHITE);
@@ -1382,19 +1437,18 @@ static void radio_update_draw(Item *it)
         return;
     }
     if (!strcmp(rn, "pocketdimension") || events_coffin_dist() < 4.0f) {
-        /* nothing but static down there, or next to SCP-895 */
+
         for (k = 0; k < 7; k++) if (k != 5) ch_set_vol(g_rch[k], 0.0f);
         if (!ch_playing(g_rch[5])) rplay(5, "Radio/static", 0);
     } else {
         ch_stop(g_rch[5]);
         if (!vfine) {
-            /* (the one tuned in is the one heard) */
+
             ch_set_vol(g_rch[g_radio_ch], 0.8f);
             if (g_radio_ch == 4) ch_set_vol(g_rch[6], 0.8f);
         }
         if (vfine) {
-            /* the code channel: static, and the buzzes spelling the access code (a digit's worth of buzzes, 50
-             * ticks apart; 100 between the digits, 200 between the codes) */
+
             const char *code = G.w->access_code;
             int digit;
             if (!ch_playing(g_rch[0])) { g_rch[0] = snd_play(snd_get("Radio/static"), 0.8f, 0, 0); }
@@ -1411,16 +1465,16 @@ static void radio_update_draw(Item *it)
                 }
             }
         } else switch (g_radio_ch) {
-        case 0:                                  /* the user tracks: not on the Vita */
+        case 0:
             if (!ch_playing(g_rch[0])) rplay(0, "Radio/static", 0);
             break;
-        case 1:                                  /* the alarm: five times, then the second one */
+        case 1:
             if (!ch_playing(g_rch[1])) {
                 if (g_rs[1] >= 5.0f) { rplay(1, "Radio/RadioAlarm2", 0); g_rs[1] = 0; }
                 else { g_rs[1] += 1.0f; rplay(1, "Radio/RadioAlarm", 0); }
             }
             break;
-        case 2:                                  /* the on-site radio: music, a message, music, the next message */
+        case 2:
             if (!ch_playing(g_rch[2])) {
                 g_rs[2] += 1.0f;
                 if (g_rs[2] >= 17.0f) g_rs[2] = 1.0f;
@@ -1429,7 +1483,7 @@ static void radio_update_draw(Item *it)
                 rplay(2, buf, 0);
             }
             break;
-        case 3:                                  /* the emergency channel: static, Nine-Tailed Fox's traffic once they are in */
+        case 3:
             if (!ch_playing(g_rch[3])) rplay(3, "Radio/static", 0);
             if (G.mtf_timer > 0) {
                 g_rs[3] += (float)maxi(Rand(-10, 1), 0);
@@ -1442,7 +1496,7 @@ static void radio_update_draw(Item *it)
                     }
             }
             break;
-        default:                                 /* channel 5: the staff's chatter, Franklin, SCP-035 */
+        default:
             if (!ch_playing(g_rch[6])) rplay(6, "Radio/static", 0);
             if (!ch_playing(g_rch[4])) {
                 if (!G.remote_door_on && !(g_rs4 & 1024)) {
@@ -1456,8 +1510,8 @@ static void radio_update_draw(Item *it)
                     g_rs[4] += (float)maxi(Rand(-10, 1), 0);
                     for (k = 0; k < 10; k++)
                         if ((int)g_rs[4] == seq[k].at && !(g_rs4 & (1 << k))) {
-                            if (k == 0 && G.contained_106) break;          /* (OhGod: only while SCP-106 is out) */
-                            if (k == 2 && G.mtf_timer != 0) break;         /* (Franklin's first: before the MTF) */
+                            if (k == 0 && G.contained_106) break;
+                            if (k == 2 && G.mtf_timer != 0) break;
                             rplay(4, seq[k].rel, 0);
                             g_rs[4] += 1.0f;
                             g_rs4 |= 1 << k;
@@ -1469,8 +1523,7 @@ static void radio_update_draw(Item *it)
         }
     }
     {
-        /* the display: the battery bars, CHN and its number, the channel's name scrolling 10 letters at a time
-         * (Right(Left(text, (ms / 300) Mod len), 10)); the code channel shows garbage and a random number */
+
         const Col ink = col4(30, 30, 30, 255);
         char txt[160], win[16];
         int len, end, st;
@@ -1497,7 +1550,6 @@ static void radio_update_draw(Item *it)
     }
 }
 
-/* what SCP-1499 / night vision (supernv) calls each NPC (NVName) */
 static const char *nv_name(int i)
 {
     static char buf[24];
@@ -1523,11 +1575,6 @@ static const char *nv_name(int i)
     }
 }
 
-/* night vision (RenderWorld2 + the overlay): the goggles (1) and the very fine ones (2) run down their battery
- * (0.02 / 0.04 a tick; flat: "The batteries ... died", nothing seen); the overlay multiplies the view green, blue
- * (2) or red (3, the fine ones: no battery); a battery meter (1, 2); the very fine ones show where the NPCs were
- * when the data was last refreshed (every 600 ticks, the view going black for a moment) */
-
 static void nvg_draw(const Tex *nvg)
 {
     static const Tex *bat;
@@ -1548,7 +1595,7 @@ static void nvg_draw(const Tex *nvg)
         } else if (it->state <= 100.0f)
             battery = 1;
     }
-    if (!battery) { G.nvg_blink = 1; ui_rect(0, 0, 960, 544, col4(0, 0, 0, 255)); return; }      /* (the world is not rendered) */
+    if (!battery) { G.nvg_blink = 1; ui_rect(0, 0, 960, 544, col4(0, 0, 0, 255)); return; }
     ui_blend_mul(1);
     ui_image(nvg, 0, 0, 960, 544, mode == 2 ? col4(0, 100, 255, 255) : (mode == 3 ? col4(255, 0, 0, 255) : col4(0, 255, 0, 255)));
     ui_blend_mul(0);
@@ -1577,7 +1624,7 @@ static void nvg_draw(const Tex *nvg)
             v = v3sub(g_nv_pos[i], p->pos);
             d = v3len(v);
             if (d >= 23.5f) continue;
-            /* (the game's own mapping of the angles to the screen) */
+
             yv = wrap_angle(cyaw - point_yaw(p->pos, g_nv_pos[i]));
             if (yv > 90.0f && yv <= 180.0f) xv = yv / 90.0f;
             else if (yv > 180.0f && yv < 270.0f) xv = -270.0f / yv;
@@ -1601,8 +1648,6 @@ static void nvg_draw(const Tex *nvg)
     if (blink) { G.nvg_blink = 1; ui_rect(0, 0, 960, 544, col4(0, 0, 0, 255)); }
 }
 
-/* the Fog sprite: the dark edges of the view (multiplied; the goggles' own one through night vision), not in the
- * intro, up on the surface or with SuperMan. NULL when it is not drawn this frame */
 const Tex *items_fog_tex(void)
 {
     static const Tex *fog[2];
@@ -1613,7 +1658,6 @@ const Tex *items_fog_tex(void)
     return hide ? NULL : fog[G.wearing_nvg ? 1 : 0];
 }
 
-/* the screen's last copy (main.c low_end) multiplied the vignette in already this frame */
 static int g_fog_composited;
 void items_fog_composited(void) { g_fog_composited = 1; }
 
@@ -1627,7 +1671,7 @@ void items_overlays_draw(void)
     {
         const Tex *f = items_fog_tex();
         if (f && !g_fog_composited) {
-            /* (the darkness multiplied in when nothing else comes between: hud_dark_foldable) */
+
             int a = hud_dark_foldable() ? hud_dark_alpha() : 0;
             ui_blend_mul(1);
             ui_image(f, 0, 0, 960, 544, a ? col4(255 - a, 255 - a, 255 - a, 255) : COL_WHITE);
@@ -1641,11 +1685,11 @@ void items_overlays_draw(void)
         ui_image(gasmask, 0, 0, 960, 544, COL_WHITE);
         ui_blend_mul(0);
     }
-    G.nvg_blink = 0;             /* (IsNVGBlinking: SCP-173 moves while the goggles show nothing) */
+    G.nvg_blink = 0;
     if (G.wearing_nvg) nvg_draw(nvg);
     hud_view_dark();
     if (g_use_item >= 0 && g_items[g_use_item].alive) {
-        /* the kit and the bar (BlinkMeterIMG blocks, 10 apart) */
+
         static const Tex *seg;
         const Item *it = &g_items[g_use_item];
         int i, n = (int)(298.0f * (it->state / 100.0f) / 10.0f);
@@ -1655,7 +1699,7 @@ void items_overlays_draw(void)
         for (i = 1; i <= n; i++) ui_image(seg, 480 - 150 + 3 + 10.0f * (float)(i - 1), 272 + 83, 8, 14, COL_WHITE);
     }
     if (G.selected_item >= 0 && g_items[G.selected_item].alive) {
-        ui_image(inv_image(g_items[G.selected_item].tmpl), 480 - 48, 544 - 140, 96, 96, COL_WHITE);
+        ui_image(inv_image(g_items[G.selected_item].tmpl), 480 - 32, 272 - 32, 64, 64, COL_WHITE);
     }
     if (g_nav_on >= 0 && g_items[g_nav_on].alive) draw_navigator(&g_items[g_nav_on]);
     if (g_radio_on >= 0 && g_items[g_radio_on].alive) radio_update_draw(&g_items[g_radio_on]);
@@ -1665,7 +1709,7 @@ void items_overlays_draw(void)
         const Tex *d;
         float h = 520, w;
         if (!strcmp(t->temp, "scp1025")) snprintf(rel, sizeof(rel), "gfx/docs/1025/%d.jpg", (int)g_items[g_doc_shown].state % 6);
-        else if (!strcmp(t->name, "Drawing") && g_items[g_doc_shown].state >= 1.0f)    /* SCP-1048's drawings */
+        else if (!strcmp(t->name, "Drawing") && g_items[g_doc_shown].state >= 1.0f)
             snprintf(rel, sizeof(rel), "gfx/docs/1048_%d.jpg", clampi((int)g_items[g_doc_shown].state, 1, 20));
         else snprintf(rel, sizeof(rel), "gfx/docs/%s.jpg", t->doc);
         d = img_get(rel, TEXF_CLAMP);
@@ -1673,7 +1717,7 @@ void items_overlays_draw(void)
         if (w > 940) { h *= 940 / w; w = 940; }
         ui_image(d, 480 - w / 2, 272 - h / 2, w, h, COL_WHITE);
         {
-            /* the codes written on some documents (the access code; Document SCP-372: AccessCode * 3) */
+
             float sx = w / 581.0f, x0 = 480 - w / 2, y0 = 272 - h / 2;
             char code[8];
             if (!strcmp(t->doc, "bn")) {
@@ -1686,8 +1730,6 @@ void items_overlays_draw(void)
         }
     }
 }
-
-/* ---------------------------------------------------------------- saving */
 
 void items_save(Buf *b)
 {
@@ -1736,7 +1778,7 @@ void items_load(Buf *b)
         it->slot = rd_i32(b);
         it->state = rd_f32(b);
         it->state2 = rd_f32(b);
-        it->alpha = 1.0f;                                  /* (ITM2 has the rest) */
+        it->alpha = 1.0f;
         if (k >= 0 && (tis(k, "clipboard") || tis(k, "wallet"))) it->slots = 10;
         if (k < 0) it->alive = 0;
         if (it->alive && it->picked && it->slot >= 0 && it->slot < 10) g_inv[it->slot] = i;
@@ -1751,7 +1793,6 @@ void items_load(Buf *b)
     G.wearing_1499 = rd_i32(b);
 }
 
-/* ITM2: what ITM1 did not have (the cups' colours, what is inside the clipboards and wallets) */
 void items_save2(Buf *b)
 {
     int i, n = 0;
@@ -1793,7 +1834,7 @@ void items_load2(Buf *b)
             if (k < 20) it->sub[k] = (short)(s > 0 && s <= g_nitems ? s : 0);
         }
     }
-    /* who is inside what */
+
     for (i = 0; i < g_nitems; i++) {
         int k;
         if (!g_items[i].alive) continue;
@@ -1803,11 +1844,10 @@ void items_load2(Buf *b)
 }
 
 #ifndef __vita__
-/* (PC tests: SCP_GIVE=name,temp gives it and uses it) */
+
 void items_debug_give(const char *spec)
 {
-    /* "name,temp;name,temp;..." given in that order, the last one used; SCP_COMBINE=a,b first moves the item in
-     * slot a onto the one in slot b (a document onto a clipboard, a battery into a radio) */
+
     char one[100], name[64], temp[32];
     const char *c = getenv("SCP_COMBINE");
     int k = -1, a, b;
