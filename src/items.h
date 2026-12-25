@@ -76,6 +76,7 @@ void items_overlays_draw(void);  /* gas mask, night vision, documents, navigator
 const Tex *items_fog_tex(void);   /* the vignette (Fog) drawn this frame, or NULL */
 void items_fog_composited(void);  /* the screen's last copy multiplied the vignette in this frame */
 int inventory_open(void);
+int items_circle_busy(void);
 
 void items_save(Buf *b);
 void items_load(Buf *b);
