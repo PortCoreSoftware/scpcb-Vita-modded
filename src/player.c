@@ -22,7 +22,7 @@ void player_msg(const char *text, float secs)
 
 static int g_dead, g_death_anim;
 static vec3 g_head;
-static float g_head_pitch, g_head_speed, g_death_pitch, g_death_yaw;
+static float g_head_pitch, g_head_speed, g_death_pitch, g_death_yaw, g_head_yaw;
 static float g_look_x, g_look_y;
 
 void player_camera(vec3 *eye, float *pitch, float *yaw, float *roll);
@@ -45,11 +45,16 @@ static void death_camera(float f)
         g_head_speed = 0;
         g_death_pitch = pitch;
         g_death_yaw = yaw;
+        g_head_yaw = yaw;
         g_dead = 1;
+    }
+    if (!G.in_menu) {
+        g_death_yaw = wrap_angle(g_death_yaw - G.in.rx * 2.0f * f);
+        g_death_pitch = clampf(g_death_pitch + G.in.ry * (G.set.invert_y ? -1.5f : 1.5f) * f, -130.0f, 90.0f);
     }
     if (!G.w) return;
     side = g_death_anim ? 1.0f : -1.0f;
-    fwd = m4_dir(m4_entity(v3(0, 0, 0), g_head_pitch, g_death_yaw, 0, 1, 1, 1), v3(0, 0, 1));
+    fwd = m4_dir(m4_entity(v3(0, 0, 0), g_head_pitch, g_head_yaw, 0, 1, 1, 1), v3(0, 0, 1));
     g_head = world_move(G.w, g_head, 0.15f, 0.15f, v3scale(fwd, -side * g_head_speed * f), &cr);
     if (cr.ground || (cr.hit && cr.low_y < g_head.y - 0.01f)) {
         g_head_speed = 0;
@@ -427,6 +432,15 @@ void player_update(void)
             }
             p->drop_speed = 0;
             floor = 1;
+        }
+        if (p->drop_speed <= 0.0f) {
+            float t;
+            vec3 up, low = v3sub(p->pos, v3(0, 0.30f, 0));
+            if (world_pick(G.w, p->pos, low, &t, &up) && t < 0.95f && fabsf(up.y) > 0.7f) {
+                p->pos.y += 0.30f * (1.0f - t) + 0.002f;
+                p->drop_speed = 0;
+                floor = 1;
+            }
         }
         p->on_ground = (float)floor;
     }
