@@ -351,7 +351,7 @@ static void ev_alarm(Event *e)
     if (e->state == 0) {
         if (G.pl.room != e->room) return;
         if (d2 >= 0) world_door_set(G.w, d2, 1, 0);
-        if (G.set.difficulty == 0) player_msg("Open the pause menu (START) to save.", 4);
+        if (G.set.difficulty == 0) player_msg("Press " BI_CIRCLE " to save.", 4);
         else player_msg("Saving is only permitted on clickable monitors scattered throughout the facility.", 8);
         n173->idle = 0;
         if (d1 >= 0) { world_door_set(G.w, d1, 1, 0); G.w->doors[d1].openstate = 180.0f; }
@@ -1305,7 +1305,7 @@ typedef struct { float state; int ch; } Elev;
 
 static int in_car(vec3 p, vec3 c)
 {
-    float m = CAR_HALF + 0.015f * G.fps_factor;
+    float m = CAR_HALF + 0.12f;          /* (a little slack: standing at the inside button) */
     return fabsf(p.x - c.x) < m && fabsf(p.z - c.z) < m && fabsf(p.y - c.y) < m;
 }
 
@@ -1449,7 +1449,9 @@ static void rlifts_update(void)
         const LiftDef *d = &k_lifts[g_rlift[i].def];
         int r = g_rlift[i].room;
         vec3 a = world_room_point(G.w, r, d->a[0] * RS, d->a[1] * RS, d->a[2] * RS), b = world_room_point(G.w, r, d->b[0] * RS, d->b[1] * RS, d->b[2] * RS);
-        if (G.pl.room != r || g_rlift[i].d1 < 0 || g_rlift[i].d2 < 0) continue;    /* (If PlayerRoom = e\room) */
+        if (g_rlift[i].d1 < 0 || g_rlift[i].d2 < 0) continue;
+        /* (the lower cars lie outside the room's box: also run it while the player is at either car) */
+        if (G.pl.room != r && !(v3dist(G.pl.pos, a) < 4.0f) && !(v3dist(G.pl.pos, b) < 4.0f)) continue;
 #ifndef __vita__
         if (getenv("SCP_DEBUG_LIFT") && G.frame % 20 == 0)
             plat_log("lift %d: player %.2f %.2f %.2f doors %d (%d %.0f) %d (%d %.0f) state %.0f", i, G.pl.pos.x, G.pl.pos.y, G.pl.pos.z, g_rlift[i].d1,
