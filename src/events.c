@@ -7080,6 +7080,7 @@ static EventFn ev_handler(const char *name)
 
 void events_update(void)
 {
+    G.no_save = 0;
     int i;
     G.forest = 0.0f;
     endings_frame();
