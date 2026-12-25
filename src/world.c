@@ -595,6 +595,8 @@ void world_open_all_doors(World *w)
     for (i = 0; i < w->ndoors; i++) { w->doors[i].open = 1; w->doors[i].openstate = 180.0f; }
 }
 
+void world_gather(World *w, const float qmin[3], const float qmax[3], int doors);
+
 void world_update_doors(World *w, float dt, vec3 *player, int *door_hit_player)
 {
     float f = dt * 70.0f;
@@ -631,8 +633,14 @@ void world_update_doors(World *w, float dt, vec3 *player, int *door_hit_player)
                 if (fabsf(across) < 0.15f && fabsf(along) < 0.7f * (float)(d->dir * 2 + 1) && player->y - d->pos.y < 2.5f) {
                     float target = 0.15f * (across >= 0 ? 1.0f : -1.0f), nl = curve_value(target, across, 5.0f), wx, wz;
                     rot_xz((float)d->angle, along, nl, &wx, &wz);
-                    player->x = d->pos.x + wx;
-                    player->z = d->pos.z + wz;
+                    {
+                        /* (pushed out of the doorway with the walls solid, not placed through them) */
+                        vec3 to = v3(d->pos.x + wx, player->y, d->pos.z + wz), mv = v3sub(to, *player);
+                        float qmin[3] = { minf(player->x, to.x) - 0.3f, player->y - 0.45f, minf(player->z, to.z) - 0.3f };
+                        float qmax[3] = { maxf(player->x, to.x) + 0.3f, player->y + 0.45f, maxf(player->z, to.z) + 0.3f };
+                        world_gather(w, qmin, qmax, 0);
+                        *player = coll_slide(*player, 0.15f, 0.30f, mv, NULL);
+                    }
                     if (door_hit_player) *door_hit_player = 1;
                 }
             }
@@ -660,27 +668,30 @@ int world_door_near(World *w, vec3 p, float maxd)
     return best;
 }
 
+/* as UpdateDoors: within 0.7 on the floor plan and in reach, whichever way the player faces; a button in front
+ * wins over one behind */
 int world_door_button(World *w, vec3 eye, vec3 fwd, float maxd, int *which)
 {
     int i, b, best = -1;
-    float bestd = maxd;
+    float bests = 1e9f;
     for (i = 0; i < w->ndoors; i++) {
         WDoor *d = &w->doors[i];
         if (d->hidden || d->dist > 3.0f) continue;
         if (!(d->openstate >= 180.0f || d->openstate <= 0.0f)) continue;
         for (b = 0; b < 2; b++) {
             vec3 to, dir;
-            float dist, c;
+            float dist, flat, score;
             if (!d->has_btn[b]) continue;
             to = v3sub(d->btn[b], eye);
             dist = v3len(to);
-            if (dist > bestd || dist < 0.01f) continue;
+            flat = sqrtf(to.x * to.x + to.z * to.z);
+            if (dist > maxd || flat > 0.7f || dist < 0.01f) continue;
             dir = v3scale(to, 1.0f / dist);
-            c = v3dot(dir, fwd);
-            if (c < 0.82f) continue;
+            score = flat + (v3dot(dir, fwd) < 0.82f ? 10.0f : 0.0f);
+            if (score >= bests) continue;
             if (!world_visible(w, eye, v3sub(d->btn[b], v3scale(dir, 0.06f)))) continue;
             best = i;
-            bestd = dist;
+            bests = score;
             if (which) *which = b;
         }
     }
