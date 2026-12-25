@@ -313,3 +313,5 @@ void plat_local_time(int *year, int *month, int *day, int *hour, int *minute)
     *hour = tm->tm_hour;
     *minute = tm->tm_min;
 }
+
+int plat_is_pstv(void) { return 0; }
