@@ -257,7 +257,8 @@ static void wake_up(Event *e)
         p->blur_timer = 500;
     }
     if (e->state3 < 3) e->state3 += f / 100.0f;
-    else if (e->state3 < 15 || e->state3 >= 50) e->state3 += f / 30.0f;
+    else if (e->state3 < 15) e->state3 += f / 30.0f;
+    else if (e->state3 >= 50) e->state3 += f / 10.0f;   /* (the PC: f / 30, about 40 s until Ulgrin; here 14 s) */
     s = e->state3;
     if (s < 15) {
         float x = rp(-(3224 + 1024), 0, 0).x, y = 136.0f * RS, z = rp(0, 0, 8).z;
@@ -284,11 +285,11 @@ static void wake_up(Event *e)
             p->light_flash = 0;
             p->drop_speed = 0;
             e->state3 = 15;
-            player_msg("Pick up the paper on the desk: look at it and press X.", 7);
+            player_msg("Pick up the paper on the desk: look at it and press " BI_CROSS ".", 7);
         }
     } else if (s < 40) {
         if (inv_count() > 0) {
-            player_msg("Press Triangle to open the inventory.", 7);
+            player_msg("Press " BI_TRIANGLE " to open the inventory.", 7);
             e->state3 = 40;
         }
     }
@@ -601,7 +602,7 @@ static void chamber(Event *e)
         }
         if (I.see173 && n173 && world_visible(G.w, v3add(n173->pos, v3(0, 0.3f, 0)), v3add(p->pos, v3(0, 0.5f, 0))) &&
             gfx_sphere_visible(n173->pos, 0.4f)) {
-            player_msg("Press L to blink.", 4);
+            player_msg("Press " BI_L " to blink.", 4);
             sfx("Room/Intro/See173");
             I.see173 = 0;
         }
@@ -907,8 +908,8 @@ void intro_update(Event *e)
         /* no fog in the intro (CameraFogMode 0, CameraRange 15 / 40): black fog from 10 to 14-15 here */
         G.fog_override = 2;
         G.fog_rgb[0] = G.fog_rgb[1] = G.fog_rgb[2] = 0;
-        G.fog_dist[0] = 10.0f;
-        G.fog_dist[1] = e->state >= 10 ? 15.0f : 14.0f;      /* (CameraRange 40 at first: 14 here, for the Vita) */
+        G.fog_dist[0] = 30.0f;
+        G.fog_dist[1] = 40.0f;      /* (CameraRange 40: far enough that no darkness is seen) */
 #ifndef __vita__
         if (getenv("SCP_INTRO_FOG")) { G.fog_dist[1] = (float)atof(getenv("SCP_INTRO_FOG")); G.fog_dist[0] = G.fog_dist[1] * 0.7f; }
 #endif
