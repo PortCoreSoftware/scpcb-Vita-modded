@@ -121,7 +121,7 @@ void hud_draw(float fps)
     }
     ui_begin();
     if (G.set.hud && p->kill_timer >= 0 && !endings_active()) {
-        float x = 56.0f, y = 544.0f - 72.0f;
+        float x = 56.0f, y = 544.0f - 108.0f;
         const Tex *si = p->crouch ? sneak_icon : sprint_icon;
 
         if (p->eye_irritation > 0) ui_rect(x - 42.0f, y - 10.0f, 36.0f, 36.0f, col4(200, 0, 0, 255));
@@ -131,14 +131,16 @@ void hud_draw(float fps)
     if (g_hand && p->kill_timer >= 0 && !endings_active() && !inventory_open()) draw_hand();
     g_hand = 0;
     if (g_prompt[0] && p->kill_timer >= 0 && !endings_active()) {
-        text_draw(FONT_SMALL, 481, 341, g_prompt, col4(0, 0, 0, 200), 1);
-        text_draw(FONT_SMALL, 480, 340, g_prompt, COL_WHITE, 1);
+        /* prompts arrive as "X  verb ..."; only the button and "To interact" are shown, under the meters */
+        const char *tip = !strncmp(g_prompt, "hold X", 6) ? "Hold " BI_CROSS " to interact" : BI_CROSS " To interact";
+        text_draw(FONT_SMALL, 19, 513, tip, col4(0, 0, 0, 220), 0);
+        text_draw(FONT_SMALL, 18, 512, tip, COL_WHITE, 0);
     }
     g_prompt[0] = 0;
     if (p->msg_timer > 0 && p->msg[0] && !endings_active()) {
         float a = minf(p->msg_timer / 2.0f, 255.0f);
-        text_draw(FONT_MED, 481, 545.0f / 2.0f + 151.0f, p->msg, col4(0, 0, 0, (int)a), 1);
-        text_draw(FONT_MED, 480, 544.0f / 2.0f + 150.0f, p->msg, col4(255, 255, 255, (int)a), 1);
+        text_draw(FONT_MSG, 481, 423, p->msg, col4(0, 0, 0, (int)a), 1);
+        text_draw(FONT_MSG, 480, 422, p->msg, col4(255, 255, 255, (int)a), 1);
     }
     if (G.set.show_fps || G.bench) {
         char buf[64];
