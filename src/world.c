@@ -185,6 +185,7 @@ static void add_room_doors(World *w)
                 d->dir = big >= 0 && big <= 4 ? big : 0;
                 d->nobuttons = (flags & 1) != 0;
                 d->cell = (flags & 32) != 0;
+                d->one_leaf = !strcmp(world_room_name(w, i), "start") && fabsf(x - 5.0f) < 0.01f && fabsf(z - 1.21875f) < 0.01f;
                 d->keycard = key;
                 if (!strcmp(code, "@ACC")) str_copy(d->code, w->access_code, sizeof(d->code));
                 else if (!strcmp(code, "@AC3")) {
@@ -520,7 +521,7 @@ static void leaf_xf(const WDoor *d, int leaf, mat4 *out)
 }
 
 static Model *g_door_mdl[8];
-static const char *const g_door_names[8] = { "door01", "doorframe", "contdoorleft", "contdoorright", "heavydoor1", "heavydoor2", NULL, NULL };
+static const char *const g_door_names[8] = { "door01", "doorframe", "contdoorleft", "contdoorright", "heavydoor1", "heavydoor2", "elevatordoor", NULL };
 static Model *g_btn_mdl[4];
 
 static void door_models(void)
@@ -530,13 +531,15 @@ static void door_models(void)
     static const char *const bn[4] = { "button", "buttonkeycard", "buttoncode", "buttonscanner" };
     if (done) return;
     done = 1;
-    for (i = 0; i < 6; i++) g_door_mdl[i] = model_get(g_door_names[i]);
+    for (i = 0; i < 7; i++) g_door_mdl[i] = model_get(g_door_names[i]);
     for (i = 0; i < 4; i++) g_btn_mdl[i] = model_get(bn[i]);
 }
 
 static Model *leaf_model(const WDoor *d, int leaf)
 {
+    if ((d->cell || d->one_leaf) && leaf == 1) return NULL;
     switch (d->dir) {
+    case DOOR_ELEVATOR: return g_door_mdl[6] ? g_door_mdl[6] : g_door_mdl[0];
     case DOOR_BIG: return g_door_mdl[2 + leaf];
     case DOOR_HEAVY: return g_door_mdl[4 + leaf];
     case DOOR_914: return leaf == 0 ? g_door_mdl[0] : NULL;
@@ -912,7 +915,8 @@ void world_draw_doors(World *w)
             Model *m = leaf_model(d, leaf);
             if (!m) continue;
             leaf_xf(d, leaf, &xf);
-            model_draw(m, &xf, &l);
+            if (d->cell) model_draw_tex(m, &xf, &l, tex_get("door02"));
+            else model_draw(m, &xf, &l);
         }
         if (d->dir != DOOR_BIG && d->dir != DOOR_914 && g_door_mdl[1]) {
             xf = m4_mul(m4_translate(d->pos.x, d->pos.y, d->pos.z), m4_yaw((float)d->angle));
