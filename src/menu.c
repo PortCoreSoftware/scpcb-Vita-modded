@@ -1,3 +1,4 @@
+#include "audio.h"
 #include "menu.h"
 #include "achv.h"
 
@@ -158,6 +159,10 @@ void loading_draw(int percent)
     int i;
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    static int top;
+    if (percent <= 5) top = 0;
+    if (percent < top) percent = top;
+    top = percent;
     ui_begin();
     if (!seg) seg = img_get("gfx/BlinkMeter.png", TEXF_NOMIP | TEXF_CLAMP);
     if (g_cur_ls >= 0 && g_cur_ls < g_nls) {
@@ -181,6 +186,7 @@ void loading_draw(int percent)
     for (i = 0; i < (int)(298.0f * (float)percent / 100.0f / 10.0f); i++) ui_image(seg, 333 + 10.0f * (float)i, 205, 8, 14, COL_WHITE);
     snprintf(buf, sizeof(buf), "LOADING - %d %%", percent);
     text_centred(FONT_MSG, 480, 172 - 7, 400, buf);
+    if (percent >= 100) text_centred(FONT_MSG, 480, 500, 600, "PRESS ANY KEY TO CONTINUE");
     ui_end();
 }
 
@@ -203,7 +209,9 @@ static int button(float x, float y, float w, float h, const char *text, int sele
     ui_image_uv(white, x, y, w, h, 0, 0, w / 256.0f, h / 256.0f, COL_WHITE);
     ui_image_uv(black, x + 3, y + 3, w - 6, h - 6, 0, 0, (w - 6) / 256.0f, (h - 6) / 256.0f, selected ? col4(90, 90, 90, 255) : COL_WHITE);
     text_draw(FONT_MED, x + w / 2, y + h / 2 - text_height(FONT_MED) * 0.5f - 1, text, selected ? col4(255, 255, 255, 255) : col4(200, 200, 200, 255), 1);
-    return tapped(x, y, w, h);
+    if (!tapped(x, y, w, h)) return 0;
+    snd_play(snd_get("Interact/Button"), 1.0f, 0, 0);
+    return 1;
 }
 
 /* a "Back" button for the touch screen (Circle does the same) */
@@ -260,9 +268,34 @@ static void background(void)
     ui_blend_add(1);
     if (g_flicker > 0.12f) ui_image(b173, 960 - (float)b173->w * 0.8f, 544 - (float)b173->h * 0.8f, (float)b173->w * 0.8f,
                                     (float)b173->h * 0.8f, COL_WHITE);
-    ui_image(text, 40, 30, (float)text->w * 0.75f, (float)text->h * 0.75f, COL_WHITE);
+    ui_image(text, 480 - (float)text->w * 0.354f, 533 - (float)text->h * 0.708f, (float)text->w * 0.708f, (float)text->h * 0.708f, COL_WHITE);
     ui_blend_add(0);
 }
+
+#define SC (544.0f / 1024.0f)
+
+static void frame(float x, float y, float w, float h)
+{
+    const Tex *white = img_get("gfx/menu/menuwhite.jpg", TEXF_CLAMP), *black = img_get("gfx/menu/menublack.jpg", TEXF_CLAMP);
+    ui_image_uv(white, x, y, w, h, 0, 0, w / 256.0f, h / 256.0f, COL_WHITE);
+    ui_image_uv(black, x + 2, y + 2, w - 4, h - 4, 0, 0, (w - 4) / 256.0f, (h - 4) / 256.0f, COL_WHITE);
+}
+
+static int tick(float x, float y, int on)
+{
+    frame(x, y, 20 * SC + 4, 20 * SC + 4);
+    if (on) ui_rect(x + 4, y + 4, 20 * SC - 4, 20 * SC - 4, col4(200, 200, 200, 255));
+    return tapped(x - 8, y - 8, 30, 30);
+}
+
+static int header(const char *title)
+{
+    frame(159 * SC, 286 * SC, 400 * SC, 70 * SC);
+    text_draw(FONT_MED, 359 * SC, 321 * SC - text_height(FONT_MED) * 0.5f, title, COL_WHITE, 1);
+    return button(579 * SC, 286 * SC, 160 * SC, 70 * SC, "BACK", 0);
+}
+
+static Col pick(int on) { return on ? COL_WHITE : col4(150, 150, 150, 255); }
 
 /* ---------------------------------------------------------------- screens */
 
@@ -334,21 +367,27 @@ static int new_screen(void)
     int i, d = lr();
     char buf[96];
     static const char chars[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    const float x = 160 * SC, y = 376 * SC;
+    int back;
     background();
-    ui_rect(40, 160, 880, 340, col4(0, 0, 0, 200));
-    ui_frame(40, 160, 880, 340, 2, COL_WHITE);
-    text_draw(FONT_BIG, 480, 172, "NEW GAME", COL_WHITE, 1);
-    /* seed: cursor with left/right, characters with the stick, triangle randomises */
-    /* touch: a row selects it; Intro and Difficulty change on a tap; "Random" gives a new seed */
-    if (tapped(60, 230, 560, 40)) g_sel = 0;
-    if (tapped(60, 280, 800, 40)) { g_sel = 1; d = 1; }
-    if (tapped(60, 330, 800, 40)) { g_sel = 2; d = 1; }
-    if (button(640, 228, 150, 40, "Random", 0)) { g_sel = 0; map_random_seed(menu_new_seed, 10); g_seed_cursor = 0; }
-    snprintf(buf, sizeof(buf), "Map seed:  %s", menu_new_seed);
-    text_draw(FONT_MED, 80, 240, buf, g_sel == 0 ? COL_WHITE : col4(160, 160, 160, 255), 0);
+    back = header("NEW GAME");
+    frame(x, y, 580 * SC, 330 * SC);
+    text_draw(FONT_MSG, x + 20 * SC, y + 30 * SC, "Map seed:", pick(g_sel == 0), 0);
+    frame(x + 150 * SC, y + 20 * SC, 260 * SC, 36 * SC);
+    text_draw(FONT_MSG, x + 160 * SC, y + 30 * SC, menu_new_seed, COL_WHITE, 0);
+    if (tapped(x, y + 10 * SC, 420 * SC, 50 * SC)) g_sel = 0;
+    text_draw(FONT_MSG, x + 20 * SC, y + 90 * SC, "Enable intro sequence:", pick(g_sel == 1), 0);
+    if (tick(x + 280 * SC, y + 90 * SC, menu_new_intro)) { g_sel = 1; menu_new_intro = !menu_new_intro; }
+    text_draw(FONT_MSG, x + 20 * SC, y + 140 * SC, "Difficulty:", pick(g_sel == 2), 0);
+    for (i = 0; i < 3; i++) {
+        float ty = y + (180 + 34 * i) * SC;
+        if (tick(x + 20 * SC, ty, menu_new_difficulty == i)) { g_sel = 2; menu_new_difficulty = i; }
+        text_draw(FONT_MSG, x + 60 * SC, ty, g_diff_names[i], i == 0 ? col4(120, 150, 50, 255) : (i == 1 ? col4(200, 200, 0, 255) : col4(200, 0, 0, 255)), 0);
+    }
+    frame(x + 150 * SC, y + 165 * SC, 410 * SC, 150 * SC);
     if (g_sel == 0) {
-        float cx = 80 + text_width(FONT_MED, "Map seed:  ") + text_width(FONT_MED, "M") * (float)g_seed_cursor;
-        ui_rect(cx, 264, text_width(FONT_MED, "M"), 2, COL_WHITE);
+        float cx = x + 160 * SC + text_width(FONT_MSG, "M") * (float)g_seed_cursor;
+        ui_rect(cx, y + 50 * SC, text_width(FONT_MSG, "M"), 2, COL_WHITE);
         if (d) g_seed_cursor = clampi(g_seed_cursor + d, 0, 14);
         if (G.in.pressed & (BTN_R)) {
             int len = (int)strlen(menu_new_seed), k;
@@ -371,26 +410,22 @@ static int new_screen(void)
             if (len) menu_new_seed[len - 1] = 0;
         }
     }
-    snprintf(buf, sizeof(buf), "Enable intro sequence:  %s", menu_new_intro ? "Yes" : "No");
-    text_draw(FONT_MED, 80, 290, buf, g_sel == 1 ? COL_WHITE : col4(160, 160, 160, 255), 0);
     if (g_sel == 1 && d) menu_new_intro = !menu_new_intro;
-    snprintf(buf, sizeof(buf), "Difficulty:  < %s >", g_diff_names[menu_new_difficulty]);
-    text_draw(FONT_MED, 80, 340, buf, g_sel == 2 ? COL_WHITE : col4(160, 160, 160, 255), 0);
     if (g_sel == 2 && d) menu_new_difficulty = (menu_new_difficulty + 3 + d) % 3;
     {
         static const char *const desc[3] = {
             "The game can be saved any time. However, as in the case of SCP Objects, a Safe classification does not mean that handling it does not pose a threat.",
             "In Euclid difficulty, saving is only allowed at specific locations marked by lit up computer screens. Euclid-class objects are inherently unpredictable, so that reliable containment is not always possible.",
             "Keter means that the game is deleted when you die. Keter-class objects are highly hazardous and difficult to contain." };
-        text_draw_wrap(FONT_SMALL, 80, 380, 800, desc[menu_new_difficulty], col4(180, 180, 180, 255), 2);
+        text_draw_wrap(FONT_SMALL, x + 160 * SC, y + 175 * SC, 390 * SC, desc[menu_new_difficulty], col4(200, 200, 200, 255), 0);
     }
     {
         int start = 0;
-        for (i = 0; i < 1; i++) start = button(600, 440, 280, 46, "START", g_sel == 3);
+        for (i = 0; i < 1; i++) start = button(x + 420 * SC, y + 350 * SC, 160 * SC, 70 * SC, "START", g_sel == 3);
         if (start) g_sel = 3;
         nav(4);
         hint("Up/Down select   Left/Right change   R next character   L delete   Triangle random seed   O back");
-        if ((G.in.pressed & BTN_CIRCLE) || back_button(60, 448)) { menu_open(SCREEN_TITLE); return MENU_NONE; }
+        if ((G.in.pressed & BTN_CIRCLE) || back) { menu_open(SCREEN_TITLE); return MENU_NONE; }
         if (g_sel == 3 && ((G.in.pressed & BTN_CROSS) || start)) {
             if (!menu_new_seed[0]) map_random_seed(menu_new_seed, 10);
             config_save();
@@ -405,24 +440,43 @@ static int load_back(void) { return G.w && g_prev_screen == SCREEN_PAUSE ? SCREE
 
 static int load_screen(void)
 {
-    int i, first, act = MENU_NONE, load = 0;
+    int i, page, pages, act = MENU_NONE, load = 0, back;
     char buf[160];
+    const float x = 160 * SC, y = 376 * SC;
     background();
-    ui_rect(40, 150, 880, 360, col4(0, 0, 0, 210));
-    ui_frame(40, 150, 880, 360, 2, COL_WHITE);
-    text_draw(FONT_BIG, 480, 160, "LOAD GAME", COL_WHITE, 1);
+    back = header("LOAD GAME");
+    frame(x, y, 580 * SC, g_nsaves ? 500 * SC : 296 * SC);
+    if ((G.in.pressed & BTN_CIRCLE && g_confirm_delete < 0) || back) { menu_open(load_back()); return MENU_NONE; }
     if (!g_nsaves) {
-        text_draw(FONT_MED, 480, 300, "No saved games.", COL_WHITE, 1);
-        if ((G.in.pressed & (BTN_CIRCLE | BTN_CROSS)) || back_button(56, 158)) menu_open(load_back());
-        hint("O back");
+        text_draw(FONT_MSG, x + 20 * SC, y + 20 * SC, "No saved games.", COL_WHITE, 0);
         return MENU_NONE;
     }
+    if (g_confirm_delete < 0) nav(g_nsaves);
+    page = g_sel / 5;
+    pages = (g_nsaves + 4) / 5;
+    for (i = page * 5; i < g_nsaves && i < page * 5 + 5; i++) {
+        const SaveInfo *s = &g_saves[i];
+        float ry = y + (20 + 80 * (i % 5)) * SC;
+        int mins = (int)(s->playtime / 60.0f);
+        frame(x + 20 * SC, ry, 540 * SC, 70 * SC);
+        text_draw(FONT_SMALL, x + 40 * SC, ry + 8 * SC, s->name, pick(i == g_sel), 0);
+        snprintf(buf, sizeof(buf), "%s  %dh %02dm  %s", s->date, mins / 60, mins % 60, g_diff_names[clampi(s->difficulty, 0, 2)]);
+        text_draw(FONT_SMALL, x + 40 * SC, ry + 40 * SC, buf, pick(i == g_sel), 0);
+        if (button(x + 300 * SC, ry + 8 * SC, 100 * SC, 30 * SC, "Load", i == g_sel) && g_confirm_delete < 0) { g_sel = i; load = 1; }
+        if (button(x + 420 * SC, ry + 8 * SC, 100 * SC, 30 * SC, "Delete", 0) && g_confirm_delete < 0) { g_sel = i; g_confirm_delete = i; return MENU_NONE; }
+    }
+    if (button(x, y + 510 * SC, 50 * SC, 55 * SC, "<", 0) && page > 0) g_sel = (page - 1) * 5;
+    frame(x + 50 * SC, y + 510 * SC, 480 * SC, 55 * SC);
+    snprintf(buf, sizeof(buf), "Page %d/%d", page + 1, pages);
+    text_draw(FONT_MSG, x + 290 * SC, y + 525 * SC, buf, COL_WHITE, 1);
+    if (button(x + 530 * SC, y + 510 * SC, 50 * SC, 55 * SC, ">", 0) && page + 1 < pages) g_sel = (page + 1) * 5;
     if (g_confirm_delete >= 0) {
+        const float bx = 740 * SC, by = 376 * SC;
         int yes, no;
-        snprintf(buf, sizeof(buf), "Delete \"%s\"?  X yes   O no", g_saves[g_confirm_delete].name);
-        text_draw(FONT_MED, 480, 280, buf, COL_WHITE, 1);
-        yes = button(300, 330, 160, 44, "Delete", 0);
-        no = button(500, 330, 160, 44, "Keep", 0);
+        frame(bx, by, 420 * SC, 200 * SC);
+        text_draw_wrap(FONT_SMALL, bx + 20 * SC, by + 20 * SC, 380 * SC, "Are you sure you want to delete this save?", COL_WHITE, 0);
+        yes = button(bx + 50 * SC, by + 150 * SC, 100 * SC, 30 * SC, "Yes", 0);
+        no = button(bx + 250 * SC, by + 150 * SC, 100 * SC, 30 * SC, "No", 0);
         if ((G.in.pressed & BTN_CROSS) || yes) {
             save_delete(g_saves[g_confirm_delete].name);
             g_nsaves = save_list(g_saves, 64);
@@ -432,62 +486,52 @@ static int load_screen(void)
             g_confirm_delete = -1;
         return MENU_NONE;
     }
-    nav(g_nsaves);
-    first = g_sel > 5 ? g_sel - 5 : 0;
-    for (i = first; i < g_nsaves && i < first + 6; i++) {
-        const SaveInfo *s = &g_saves[i];
-        int mins = (int)(s->playtime / 60.0f);
-        snprintf(buf, sizeof(buf), "%-16.16s seed %-12.12s %dh %02dm  %s  %s", s->name, s->seed, mins / 60, mins % 60,
-                 g_diff_names[clampi(s->difficulty, 0, 2)], s->date);
-        if (i == g_sel) ui_rect(60, 222 + (float)(i - first) * 44 - 6, 840, 36, col4(80, 80, 80, 200));
-        text_draw(FONT_SMALL, 72, 222 + (float)(i - first) * 44, buf, COL_WHITE, 0);
-        /* touch: a tap on a save loads it */
-        if (tapped(60, 222 + (float)(i - first) * 44 - 6, 840, 40)) { g_sel = i; load = 1; }
-    }
     if ((G.in.pressed & BTN_CROSS) || load) { str_copy(menu_load_name, g_saves[g_sel].name, sizeof(menu_load_name)); act = MENU_LOAD_GAME; }
-    if ((G.in.pressed & BTN_TRIANGLE) || button(794, 158, 110, 36, "Delete", 0)) g_confirm_delete = g_sel;
-    if (((G.in.pressed & BTN_CIRCLE) || back_button(56, 158)) && act == MENU_NONE) menu_open(load_back());
-    hint("X load   Triangle delete   O back   (or tap a save)");
+    if (G.in.pressed & BTN_TRIANGLE) g_confirm_delete = g_sel;
     return act;
 }
 
 static int options_screen(int in_game)
 {
-    char buf[96];
-    int d = lr();
-    float y = 190;
-    static const char *const aa_names[3] = { "Off", "2x MSAA", "4x MSAA" };
-    char aa_buf[48];
+    static const char *const tabs[4] = { "GRAPHICS", "AUDIO", "CONTROLS", "ADVANCED" };
+    static const int rows[4][5] = { { 8, 7, 10, 6, -1 }, { 0, 1, -1 }, { 2, 3, -1 }, { 4, 5, 9, -1 } };
+    static const char *const labels[11] = { "Music volume", "Sound volume", "Mouse sensitivity", "Invert mouse Y", "Show HUD",
+        "Show FPS", "Blur effect", "Adaptive resolution", "Anti-aliasing", "Framelimit", "Full view distance" };
+    static int tab, row;
+    int d = lr(), i, n = 0, back;
+    const float x = 160 * SC, y = 376 * SC;
     if (!in_game) background();
     else ui_rect(0, 0, 960, 544, col4(0, 0, 0, 160));
-    ui_rect(140, 140, 680, 376, col4(0, 0, 0, 220));
-    ui_frame(140, 140, 680, 376, 2, COL_WHITE);
-    text_draw(FONT_BIG, 480, 150, "OPTIONS", COL_WHITE, 1);
-    nav(11);
-    /* touch: a row's label selects it, its "<" and ">" change it */
-#define OPT(i, label, fmt, val)                                                                              \
-    text_draw(FONT_MED, 172, y, label, g_sel == i ? COL_WHITE : col4(150, 150, 150, 255), 0);               \
-    snprintf(buf, sizeof(buf), fmt, val);                                                                    \
-    text_draw(FONT_MED, 627, y, buf, g_sel == i ? COL_WHITE : col4(150, 150, 150, 255), 1);                 \
-    {                                                                                                        \
-        int a_ = arrows(450, 800, y, g_sel == i);                                                            \
-        if (tapped(150, y - 4, 280, 29)) g_sel = i;                                                          \
-        if (a_) { g_sel = i; d = a_; }                                                                       \
-    }                                                                                                        \
-    y += 29
-    OPT(0, "Music volume", "%3.0f%%", G.set.music_vol * 100.0f);
-    OPT(1, "Sound volume", "%3.0f%%", G.set.sfx_vol * 100.0f);
-    OPT(2, "Look sensitivity", "%3.0f%%", G.set.sensitivity * 100.0f);
-    OPT(3, "Invert vertical look", "%s", G.set.invert_y ? "Yes" : "No");
-    OPT(4, "Show HUD", "%s", G.set.hud ? "Yes" : "No");
-    OPT(5, "FPS counter", "%s", G.set.show_fps ? "Shown" : "Hidden");
-    OPT(6, "Blur effect", "%s", G.set.blur ? "On" : "Off");
-    OPT(7, "Resolution", "%s", G.set.dynres ? "Adaptive" : "Full");
-    snprintf(aa_buf, sizeof(aa_buf), "%s%s", aa_names[clampi(G.set.aa, 0, 2)], G.set.aa != plat_aa() ? " (restart)" : "");
-    OPT(8, "Anti-aliasing", "%s", aa_buf);
-    OPT(9, "Frame rate limit", "%s", G.set.fps30 == 2 ? "Auto (60 / 30)" : (G.set.fps30 ? "30 FPS" : "60 FPS"));
-    OPT(10, "View distance", "%s", G.set.viewdist ? "As on PC" : "Short");
-#undef OPT
+    back = header("OPTIONS");
+    frame(x, y, 580 * SC, 60 * SC);
+    for (i = 0; i < 4; i++)
+        if (button(x + (20 + 140 * i) * SC, y + 15 * SC, 116 * SC, 30 * SC, tabs[i], tab == i)) { tab = i; row = 0; }
+    if (G.in.pressed & BTN_L) { tab = (tab + 3) % 4; row = 0; }
+    if (G.in.pressed & BTN_R) { tab = (tab + 1) % 4; row = 0; }
+    while (rows[tab][n] >= 0) n++;
+    if (G.in.pressed & BTN_UP) row = (row + n - 1) % n;
+    if (G.in.pressed & BTN_DOWN) row = (row + 1) % n;
+    row = clampi(row, 0, n - 1);
+    g_sel = rows[tab][row];
+    frame(x, y + 70 * SC, 580 * SC, 330 * SC);
+    for (i = 0; i < n; i++) {
+        const int o = rows[tab][i];
+        const float ry = y + (95 + 60 * i) * SC, cx = x + 310 * SC;
+        char val[32];
+        text_draw(FONT_MSG, x + 20 * SC, ry, labels[o], pick(i == row), 0);
+        if (o == 3 || o == 4 || o == 5 || o == 6 || o == 7 || o == 10) {
+            int on = o == 3 ? G.set.invert_y : o == 4 ? G.set.hud : o == 5 ? G.set.show_fps : o == 6 ? G.set.blur : o == 7 ? G.set.dynres : G.set.viewdist;
+            if (tick(cx, ry, on)) { row = i; g_sel = o; d = 1; }
+            if (i == row && (G.in.pressed & BTN_CROSS)) d = 1;
+        } else {
+            if (o <= 2) snprintf(val, sizeof(val), "%.0f%%", (o == 0 ? G.set.music_vol : o == 1 ? G.set.sfx_vol : G.set.sensitivity) * 100.0f);
+            else if (o == 8) snprintf(val, sizeof(val), "%s%s", G.set.aa == 0 ? "Off" : G.set.aa == 1 ? "2x" : "4x", G.set.aa != plat_aa() ? " (restart)" : "");
+            else snprintf(val, sizeof(val), "%s", G.set.fps30 == 2 ? "Auto" : G.set.fps30 ? "30" : "60");
+            if (button(cx, ry - 2, 40 * SC, 30 * SC, "<", 0)) { row = i; g_sel = o; d = -1; }
+            text_draw(FONT_MSG, cx + 110 * SC, ry, val, COL_WHITE, 1);
+            if (button(cx + 180 * SC, ry - 2, 40 * SC, 30 * SC, ">", 0)) { row = i; g_sel = o; d = 1; }
+        }
+    }
     if (d) {
         switch (g_sel) {
         case 0: G.set.music_vol = clampf(G.set.music_vol + 0.1f * (float)d, 0, 1); break;
@@ -504,8 +548,7 @@ static int options_screen(int in_game)
         }
         audio_set_volumes(G.set.sfx_vol, G.set.music_vol);
     }
-    hint("Left/Right change   O back   (or tap < >)");
-    if ((G.in.pressed & BTN_CIRCLE) || back_button(150, 146)) {
+    if ((G.in.pressed & BTN_CIRCLE) || back) {
         config_save();
         menu_open(in_game ? SCREEN_PAUSE : SCREEN_TITLE);
     }
@@ -597,7 +640,7 @@ static int dead_screen(void)
     if (!keter && button(PANEL_X, y, 390 * MS, 60 * MS, "Load Game", g_sel == 0) && can) { g_sel = 0; tap = 1; }
     if (!can && !keter) ui_rect(PANEL_X, y, 390 * MS, 60 * MS, col4(0, 0, 0, 160));
     if (button(PANEL_X, y + 80.0f * MS, 390 * MS, 60 * MS, "Quit to Menu", g_sel == 1)) { g_sel = 1; tap = 1; }
-    if (G.pl.death_msg[0]) text_draw_wrap(FONT_MSG, PANEL_X, y + 165.0f * MS, 390 * MS, G.pl.death_msg, COL_WHITE, 1);
+    if (G.pl.death_msg[0]) text_draw_wrap(FONT_MED, PANEL_X, y + 165.0f * MS, 390 * MS, G.pl.death_msg, COL_WHITE, 1);
     if (nav(2) || tap) act = (g_sel == 0 && can) ? MENU_RETRY : MENU_QUIT_TO_TITLE;
     return act;
 }
@@ -607,6 +650,7 @@ int menu_frame(float dt)
     int act = MENU_NONE;
     g_time += dt;
     ui_begin();
+    if (G.in.pressed & (BTN_CROSS | BTN_CIRCLE)) snd_play(snd_get("Interact/Button"), 1.0f, 0, 0);
     switch (g_screen) {
     case SCREEN_TITLE: act = title_screen(); break;
     case SCREEN_NEW: act = new_screen(); break;
