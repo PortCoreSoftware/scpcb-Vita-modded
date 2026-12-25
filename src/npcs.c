@@ -345,7 +345,10 @@ static void update_173(Npc *n, int idx)
                 /* (BlinkTimer < -16 Or BlinkTimer > -6) And Not IsNVGBlinking And EntityInView(obj, Camera): the view
                  * frustum only, a wall in between does not let it move */
                 float bl = G.pl.blink_timer;
-                if ((bl < -16.0f || bl > -6.0f) && !(G.wearing_nvg && G.nvg_blink) && gfx_sphere_visible(v3add(n->pos, v3(0, 0.5f, 0)), 0.9f)) move = 0;     /* (its bounding box: 1.7 tall) */
+                if ((bl < -16.0f || bl > -6.0f) && !(G.wearing_nvg && G.nvg_blink) && (gfx_sphere_visible(v3add(n->pos, v3(0, -0.15f, 0)), 0.22f) ||
+                        gfx_sphere_visible(v3add(n->pos, v3(0, 0.35f, 0)), 0.22f) ||
+                        gfx_sphere_visible(v3add(n->pos, v3(0, 0.85f, 0)), 0.22f))) move = 0;
+                /* (feet, body, head: one big sphere counted as seen even behind the player up close) */
             }
             n->in_view = !move;
         } else {
@@ -409,22 +412,28 @@ static void update_173(Npc *n, int idx)
                 }
             } else {
                 n->state = curve_value(soundvol, n->state, 3.0f);
-                /* opens doors in its way */
-                if (Rand(1, 20) == 1) {
+                /* opens doors in its way: one 1-in-4 try when it reaches a button, again only 5 s later */
+                {
+                    static int last_door = -1;
+                    static double last_try;
                     int di;
                     for (di = 0; di < G.w->ndoors; di++) {
                         WDoor *d = &G.w->doors[di];
                         int b;
-                        if (d->locked || d->open || d->code[0] || d->keycard || d->hidden) continue;
-                        if (!(d->openstate >= 180.0f || d->openstate <= 0.0f)) continue;
+                        if (d->locked || d->open || d->code[0] || d->keycard || d->hidden || d->openstate > 0.0f) continue;
                         for (b = 0; b < 2; b++) {
                             if (!d->has_btn[b]) continue;
-                            if (fabsf(n->pos.x - d->btn[b].x) < 0.5f && fabsf(n->pos.z - d->btn[b].z) < 0.5f) {
-                                snd_play3d(sget("Door/DoorOpen173"), d->pos, 10.0f, 1.0f, 0);
-                                world_door_set(G.w, di, 1, 0);
-                                break;
-                            }
+                            if (fabsf(n->pos.x - d->btn[b].x) < 0.5f && fabsf(n->pos.z - d->btn[b].z) < 0.5f) break;
                         }
+                        if (b == 2) continue;
+                        if (di == last_door && G.time >= last_try && G.time - last_try < 5.0) break;
+                        last_door = di;
+                        last_try = G.time;
+                        if (Rand(1, 4) == 1) {
+                            snd_play3d(sget("Door/DoorOpen173"), d->pos, 10.0f, 1.0f, 0);
+                            world_door_set(G.w, di, 1, 0);
+                        }
+                        break;
                     }
                 }
                 if (temp) {
@@ -464,7 +473,8 @@ static void update_173(Npc *n, int idx)
             }
         }
     }
-    if (n->pos.y > 0.35f + G.w->rooms[n->room >= 0 ? n->room : 0].off.y && n->room >= 0) n->pos.y = minf(n->pos.y, G.w->rooms[n->room].off.y + 0.35f);
+    /* (not while an event holds it still: it stands on the intro's balcony) */
+    if (!n->idle && n->pos.y > 0.35f + G.w->rooms[n->room >= 0 ? n->room : 0].off.y && n->room >= 0) n->pos.y = minf(n->pos.y, G.w->rooms[n->room].off.y + 0.35f);
     (void)idx;
 }
 
