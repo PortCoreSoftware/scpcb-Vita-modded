@@ -453,7 +453,7 @@ static void ev_alarm(Event *e)
                         snd_play3d(snd_get("SCP/173/StoneDrag"), n173->pos, 10.0f, 1.0f, 0);
                         if (v3dist(n173->pos, G.pl.pos) < 2.5f && fabsf(G.pl.pos.y - n173->pos.y) < 1.0f) npc_teleport(n173, G.pl.pos);
                         else npc_teleport(n173, v3(o.x, o.y - 30.0f, o.z));
-                        player_msg("Hold R to run.", 8);
+                        player_msg("Hold " BI_R " to run.", 8);
                     }
                 }
                 /* Ulgrin shoots the player who follows him to the exit */
