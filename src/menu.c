@@ -128,12 +128,38 @@ void loading_pick(void)
     g_ls_text = g_ls[g_cur_ls].ntext ? (int)(plat_time() * 777.0) % g_ls[g_cur_ls].ntext : 0;
 }
 
+/* RowText centred: each line of the wrapped text around cx */
+static void text_centred(int font, float cx, float y, float w, const char *s)
+{
+    char line[256];
+    while (*s) {
+        int n = 0, last = 0;
+        while (s[n] && n < (int)sizeof(line) - 1) {
+            line[n] = s[n];
+            line[n + 1] = 0;
+            if (text_width(font, line) > w && last) { n = last; break; }
+            if (s[n] == ' ') last = n;
+            n++;
+        }
+        line[n] = 0;
+        text_draw(font, cx + 1, y + 1, line, col4(0, 0, 0, 255), 1);
+        text_draw(font, cx, y, line, COL_WHITE, 1);
+        y += text_height(font) + 2;
+        s += n;
+        if (*s == ' ') s++;
+    }
+}
+
 void loading_draw(int percent)
 {
     char buf[64];
+    static const Tex *seg;
+    const float k = 544.0f / 1024.0f / 0.75f;
+    int i;
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     ui_begin();
+    if (!seg) seg = img_get("gfx/BlinkMeter.png", TEXF_NOMIP | TEXF_CLAMP);
     if (g_cur_ls >= 0 && g_cur_ls < g_nls) {
         const LoadScreen *l = &g_ls[g_cur_ls];
         char rel[96];
@@ -143,17 +169,18 @@ void loading_draw(int percent)
         snprintf(rel, sizeof(rel), "loadingscreens/%s", l->image);
         str_lower(rel + 15);
         img = img_get(rel, TEXF_NOMIP | TEXF_CLAMP);
-        w = (float)img->w * 0.75f;
-        h = (float)img->h * 0.75f;
-        if (h > 400) { w *= 400 / h; h = 400; }
+        w = (float)img->w * k;
+        h = (float)img->h * k;
         x = l->align_x == 0 ? 0 : (l->align_x == 2 ? 960 - w : (960 - w) / 2);
         y = l->align_y == 0 ? 0 : (l->align_y == 2 ? 544 - h : (544 - h) / 2);
         ui_image(img, x, y, w, h, COL_WHITE);
-        text_draw(FONT_BIG, 480, 30, l->title, COL_WHITE, 1);
-        if (l->ntext) text_draw_wrap(FONT_SMALL, 160, 380, 640, l->text[g_ls_text], COL_WHITE, 2);
+        text_centred(FONT_MENU, 480, 352 - text_height(FONT_MENU) * 0.5f, 900, l->title);
+        if (l->ntext) text_centred(FONT_MSG, 480, 392, 400, l->text[g_ls_text]);
     }
+    ui_frame(330, 202, 304, 20, 1, COL_WHITE);
+    for (i = 0; i < (int)(298.0f * (float)percent / 100.0f / 10.0f); i++) ui_image(seg, 333 + 10.0f * (float)i, 205, 8, 14, COL_WHITE);
     snprintf(buf, sizeof(buf), "LOADING - %d %%", percent);
-    text_draw(FONT_MED, 480, 500, buf, COL_WHITE, 1);
+    text_centred(FONT_MSG, 480, 172 - 7, 400, buf);
     ui_end();
 }
 
@@ -175,7 +202,7 @@ static int button(float x, float y, float w, float h, const char *text, int sele
     }
     ui_image_uv(white, x, y, w, h, 0, 0, w / 256.0f, h / 256.0f, COL_WHITE);
     ui_image_uv(black, x + 3, y + 3, w - 6, h - 6, 0, 0, (w - 6) / 256.0f, (h - 6) / 256.0f, selected ? col4(90, 90, 90, 255) : COL_WHITE);
-    text_draw(FONT_MED, x + w / 2, y + h / 2 - 11, text, selected ? col4(255, 255, 255, 255) : col4(200, 200, 200, 255), 1);
+    text_draw(FONT_MED, x + w / 2, y + h / 2 - text_height(FONT_MED) * 0.5f - 1, text, selected ? col4(255, 255, 255, 255) : col4(200, 200, 200, 255), 1);
     return tapped(x, y, w, h);
 }
 
@@ -261,19 +288,44 @@ int menu_screen(void) { return g_screen; }
 static int title_screen(void)
 {
     static const char *const items[4] = { "NEW GAME", "LOAD GAME", "OPTIONS", "QUIT" };
-    int i, act = MENU_NONE;
-    int tap = 0;
-    background();
+    static const char *const quotes[] = {
+        "DON'T BLINK", "Secure. Contain. Protect.", "Sometimes we would have had time to scream.", "NIL", "NO",
+        "black white black white black white gray", "Stone does not care", "9341", "It controls the doors",
+        "It has taken over everything", "The spiral is growing" };
+    static const Tex *back, *b173, *logo;
+    static float quote_t = 4.0f, qx, qy;
+    static int quote;
+    const float s = 544.0f / 1024.0f, k = s / 0.75f;    /* MenuScale; the data's pictures are 0.75 of the PC's */
+    int i, act = MENU_NONE, tap = 0;
+    if (!back) {
+        back = img_get("gfx/menu/back.jpg", TEXF_CLAMP | TEXF_NOMIP);
+        b173 = img_get("gfx/menu/173back.jpg", TEXF_CLAMP | TEXF_NOMIP);
+        logo = img_get("gfx/menu/scptext.jpg", TEXF_CLAMP | TEXF_NOMIP);
+    }
+    ui_image(back, 0, 0, 960, 544, COL_WHITE);
+    g_flicker -= G.dt;
+    if (g_flicker < 0) g_flicker = Rnd(0.05f, 3.0f);
+    if (g_flicker > 0.12f) ui_image(b173, 960 - (float)b173->w * k, 544 - (float)b173->h * k, (float)b173->w * k, (float)b173->h * k, COL_WHITE);
+    quote_t -= G.dt;
+    if (quote_t < 0) {
+        quote_t = Rnd(10.0f, 12.0f);
+        quote = Rand(0, (int)(sizeof(quotes) / sizeof(quotes[0])) - 1);
+        qx = Rnd(700, 1000) * s;
+        qy = Rnd(100, 600) * s;
+    }
+    if (qx > 0 && quote_t < 0.4f) text_draw(FONT_MSG, qx + (float)Rand(-3, 3), qy + (float)Rand(-3, 3), quotes[quote], col4(50, 50, 50, 255), 1);
+    ui_blend_add(1);
+    ui_image(logo, 480 - (float)logo->w * k * 0.5f, 544 - 20.0f * s - (float)logo->h * k, (float)logo->w * k, (float)logo->h * k, COL_WHITE);
+    ui_blend_add(0);
     for (i = 0; i < 4; i++)
-        if (button(60, 190 + (float)i * 62, 330, 50, items[i], g_sel == i)) { g_sel = i; tap = 1; }
+        if (button(159 * s, (286 + 100 * (float)i) * s, 400 * s, 70 * s, items[i], g_sel == i)) { g_sel = i; tap = 1; }
     if (nav(4) || tap) {
         if (g_sel == 0) menu_open(SCREEN_NEW);
         else if (g_sel == 1) menu_open(SCREEN_LOAD);
         else if (g_sel == 2) menu_open(SCREEN_OPTIONS);
         else act = MENU_EXIT_APP;
     }
-    text_draw(FONT_SMALL, 950, 520, "v1.3.11 - PS Vita " SCP_VERSION " (build " SCP_BUILD_STR ")", col4(150, 150, 150, 255), 2);
-    hint("X select   (or tap)");
+    text_draw(FONT_MSG, 950, 526, "v1.3.11", col4(150, 150, 150, 255), 2);
     return act;
 }
 
@@ -460,40 +512,46 @@ static int options_screen(int in_game)
     return MENU_NONE;
 }
 
+#define MS (544.0f / 1024.0f)
+#define PANEL_X (480.0f - 300.0f * MS + 132.0f * MS)
+#define PANEL_Y (272.0f - 300.0f * MS + 122.0f * MS)
+
+/* the panel, its title and the three lines about the game */
+static void menu_panel(const char *title)
+{
+    static const Tex *bg;
+    char buf[160];
+    const float x = PANEL_X, y = PANEL_Y;
+    if (!bg) bg = img_get("gfx/menu/pausemenu.jpg", TEXF_CLAMP | TEXF_NOMIP);
+    ui_image(bg, 480.0f - 300.0f * MS, 272.0f - 300.0f * MS, 600.0f * MS, 600.0f * MS, COL_WHITE);
+    text_draw(FONT_MENU, x, y - 77.0f * MS - text_height(FONT_MENU) * 0.5f, title, COL_WHITE, 0);
+    snprintf(buf, sizeof(buf), "Difficulty: %s", g_diff_names[clampi(G.set.difficulty, 0, 2)]);
+    text_draw(FONT_MSG, x, y - 4, buf, COL_WHITE, 0);
+    snprintf(buf, sizeof(buf), "Save: %s", G.save_name);
+    text_draw(FONT_MSG, x, y + 9, buf, COL_WHITE, 0);
+    snprintf(buf, sizeof(buf), "Map seed: %s", G.seed);
+    text_draw(FONT_MSG, x, y + 22, buf, COL_WHITE, 0);
+}
+
 static int pause_screen(void)
 {
-    const char *items[6] = { "Resume", "Save Game", "Load Game", "Achievements", "Options", "Quit to Menu" };
-    char buf[160];
+    const char *items[5] = { "Resume", "Load Game", "Achievements", "Options", "Quit to Menu" };
     int i, act = MENU_NONE, tap = 0;
-    static const Tex *bg;
-    /* laid out as the PC game's (DrawMenu): the 600 x 600 panel, its content 132 right and 122 down, the title
-     * 77 above it, here at 0.84 so the six buttons fit the Vita's 544 lines */
-    const float k = 0.84f, px = 480.0f - 300.0f * k, py = 8.0f, x = px + 132.0f * k, y = py + 122.0f * k;
-    if (!bg) bg = img_get("gfx/menu/pausemenu.jpg", TEXF_CLAMP | TEXF_NOMIP);
     ui_rect(0, 0, 960, 544, col4(0, 0, 0, 120));
-    ui_image(bg, px, py, 600.0f * k, 600.0f * k, COL_WHITE);
-    text_draw(FONT_BIG, x, y - 77.0f * k - text_height(FONT_BIG) * 0.5f, "PAUSED", COL_WHITE, 0);
-    snprintf(buf, sizeof(buf), "Difficulty: %s", g_diff_names[clampi(G.set.difficulty, 0, 2)]);
-    text_draw(FONT_SMALL, x, y, buf, COL_WHITE, 0);
-    snprintf(buf, sizeof(buf), "Save: %s", G.save_name);
-    text_draw(FONT_SMALL, x, y + 17, buf, COL_WHITE, 0);
-    snprintf(buf, sizeof(buf), "Map seed: %s", G.seed);
-    text_draw(FONT_SMALL, x, y + 34, buf, COL_WHITE, 0);
+    menu_panel("PAUSED");
     if (G.set.difficulty == 2) items[1] = "Save & Quit";       /* (Keter: SAVEONQUIT) */
-    for (i = 0; i < 6; i++)
-        if (button(x, y + 69 + (float)i * 52, 390.0f * k, 44, items[i], g_sel == i)) { g_sel = i; tap = 1; }
-    if (nav(6) || tap) {
+    for (i = 0; i < 5; i++)
+        if (button(PANEL_X, PANEL_Y + (75.0f + 75.0f * (float)i) * MS, 390 * MS, 60 * MS, items[i], g_sel == i)) { g_sel = i; tap = 1; }
+    if (nav(5) || tap) {
         switch (g_sel) {
         case 0: act = MENU_RESUME; break;
-        case 1: act = MENU_SAVE; break;
-        case 2: menu_open(SCREEN_LOAD); break;
-        case 3: menu_open(SCREEN_ACHV); break;
-        case 4: menu_open(SCREEN_OPTIONS); break;
+        case 1: if (G.set.difficulty == 2) act = MENU_SAVE; else menu_open(SCREEN_LOAD); break;
+        case 2: menu_open(SCREEN_ACHV); break;
+        case 3: menu_open(SCREEN_OPTIONS); break;
         default: act = MENU_QUIT_TO_TITLE; break;
         }
     }
     if (G.in.pressed & (BTN_CIRCLE | BTN_START)) act = MENU_RESUME;
-    hint("X select   O resume   (or tap)");
     return act;
 }
 
@@ -522,7 +580,7 @@ static int achv_screen(void)
     }
     text_draw(FONT_MED, 480, 456, achv_name(g_sel), achv_has(g_sel) ? COL_WHITE : col4(130, 130, 130, 255), 1);
     text_draw(FONT_SMALL, 480, 486, achv_desc(g_sel), achv_has(g_sel) ? col4(200, 200, 200, 255) : col4(110, 110, 110, 255), 1);
-    if ((p & (BTN_CIRCLE | BTN_CROSS)) || back_button(40, 40)) { menu_open(SCREEN_PAUSE); g_sel = 3; }
+    if ((p & (BTN_CIRCLE | BTN_CROSS)) || back_button(40, 40)) { menu_open(SCREEN_PAUSE); g_sel = 2; }
     hint("D-pad choose   O back   (or tap)");
     (void)bg;
     return MENU_NONE;
@@ -530,15 +588,17 @@ static int achv_screen(void)
 
 static int dead_screen(void)
 {
-    int act = MENU_NONE;
-    ui_rect(0, 0, 960, 544, col4(0, 0, 0, 170));
-    text_draw(FONT_BIG, 480, 110, "YOU DIED", col4(255, 255, 255, 255), 1);
-    if (G.pl.death_msg[0]) text_draw_wrap(FONT_SMALL, 180, 180, 600, G.pl.death_msg, col4(220, 220, 220, 255), 3);
-    int tap = 0;
-    if (button(330, 360, 300, 46, G.set.difficulty == 2 ? "Quit to Menu" : "Load Game", g_sel == 0)) { g_sel = 0; tap = 1; }
-    if (button(330, 416, 300, 46, "Quit to Menu", g_sel == 1)) { g_sel = 1; tap = 1; }
-    if (nav(2) || tap) act = (g_sel == 0 && G.set.difficulty != 2) ? MENU_RETRY : MENU_QUIT_TO_TITLE;
-    hint("X select");
+    int act = MENU_NONE, tap = 0;
+    const float y = PANEL_Y + 75.0f * MS;
+    const int keter = G.set.difficulty == 2, can = !keter && save_exists(G.save_name);
+    ui_rect(0, 0, 960, 544, col4(0, 0, 0, 120));
+    menu_panel("YOU DIED");
+    if (!can) g_sel = 1;
+    if (!keter && button(PANEL_X, y, 390 * MS, 60 * MS, "Load Game", g_sel == 0) && can) { g_sel = 0; tap = 1; }
+    if (!can && !keter) ui_rect(PANEL_X, y, 390 * MS, 60 * MS, col4(0, 0, 0, 160));
+    if (button(PANEL_X, y + 80.0f * MS, 390 * MS, 60 * MS, "Quit to Menu", g_sel == 1)) { g_sel = 1; tap = 1; }
+    if (G.pl.death_msg[0]) text_draw_wrap(FONT_MSG, PANEL_X, y + 165.0f * MS, 390 * MS, G.pl.death_msg, COL_WHITE, 1);
+    if (nav(2) || tap) act = (g_sel == 0 && can) ? MENU_RETRY : MENU_QUIT_TO_TITLE;
     return act;
 }
 
