@@ -1,0 +1,58 @@
+name: Build VPK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git cmake curl wget python3 bzip2
+
+      - name: Install VitaSDK
+        run: |
+          export VITASDK="$HOME/vitasdk"
+          export PATH="$VITASDK/bin:$PATH"
+          echo "VITASDK=$VITASDK" >> "$GITHUB_ENV"
+          echo "$VITASDK/bin" >> "$GITHUB_PATH"
+          git clone https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
+          cd "$RUNNER_TEMP/vdpm"
+          ./bootstrap-vitasdk.sh
+          ./install-all.sh
+
+      - name: Install patched libraries
+        run: |
+          cd "$RUNNER_TEMP"
+          git clone https://github.com/Rinnegatamante/math-neon
+          make -C math-neon
+          make -C math-neon install
+          git clone https://github.com/Rinnegatamante/vitaShaRK
+          make -C vitaShaRK
+          make -C vitaShaRK install
+          git clone https://github.com/Rinnegatamante/vitaGL
+          cd vitaGL
+          git checkout e1473ff
+          git apply "$GITHUB_WORKSPACE/vitagl/vitagl-scpvita.patch"
+          make NO_DEBUG=1 HAVE_GLSL_SUPPORT=1 NO_SPLASHSCREEN=1
+          make install
+          cd ..
+          arm-vita-eabi-gcc -O2 -c "$GITHUB_WORKSPACE/vitagl/shacccgext-stub.c" -o shacccgext-stub.o
+          arm-vita-eabi-ar rcs "$VITASDK/arm-vita-eabi/lib/libSceShaccCgExt.a" shacccgext-stub.o
+
+      - name: Build
+        run: make -f Makefile.vita TC=gcc BUILD=${{ github.run_number }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scpcb-vpk
+          path: |
+            *.vpk
+            scp.elf
+          if-no-files-found: error
