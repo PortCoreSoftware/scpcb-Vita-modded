@@ -283,6 +283,18 @@ static void loading_progress(int done, int total)
     plat_swap();
 }
 
+static void loading_wait(void)
+{
+    Input in;
+    memset(&in, 0, sizeof(in));
+    snd_play(snd_get("Horror/Horror8"), 1.0f, 0, 0);
+    do {
+        plat_poll(&in);
+        loading_draw(100);
+        plat_swap();
+    } while (!in.pressed && !in.touch_down);
+}
+
 static void free_game(void)
 {
     audio_stop_all();
@@ -1655,6 +1667,7 @@ int main(int argc, char **argv)
                 double t_new = plat_time();
                 music_stop();
                 if (new_game(menu_new_seed, menu_new_intro, menu_new_difficulty) == 0) {
+                    loading_wait();
                     g_state = ST_PLAY;
                     if (g_bench.on) plat_log("BENCH new game loaded in %.1f s", plat_time() - t_new);
                     if (g_bench.on) {
@@ -1670,7 +1683,7 @@ int main(int argc, char **argv)
                 }
             } else if (act == MENU_LOAD_GAME) {
                 music_stop();
-                if (load_game(menu_load_name) == 0) g_state = ST_PLAY;
+                if (load_game(menu_load_name) == 0) { loading_wait(); g_state = ST_PLAY; }
             } else if (act == MENU_EXIT_APP)
                 G.in.quit = 1;
             break;
@@ -1778,7 +1791,7 @@ int main(int argc, char **argv)
                 audio_pause(0);
             } else if (act == MENU_LOAD_GAME) {
                 audio_pause(0);
-                if (load_game(menu_load_name) == 0) g_state = ST_PLAY;
+                if (load_game(menu_load_name) == 0) { loading_wait(); g_state = ST_PLAY; }
             }
             break;
         }
