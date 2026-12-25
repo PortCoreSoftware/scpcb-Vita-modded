@@ -76,7 +76,7 @@ int hud_dark_alpha(void)
 {
     Player *p = &G.pl;
     float a = p->dark;
-    if (p->kill_timer < 0) a = maxf(a, minf(-p->kill_timer / 150.0f, 1.0f));
+    if (p->kill_timer < 0) a = maxf(a, minf(-p->kill_timer / 400.0f, 1.0f));
     return a > 0.0f ? (int)(clampf(a, 0, 1) * 255.0f) : 0;
 }
 
@@ -133,8 +133,8 @@ void hud_draw(float fps)
     if (g_prompt[0] && p->kill_timer >= 0 && !endings_active()) {
         /* prompts arrive as "X  verb ..."; only the button and "To interact" are shown, under the meters */
         const char *tip = !strncmp(g_prompt, "hold X", 6) ? "Hold " BI_CROSS " to interact" : BI_CROSS " To interact";
-        text_draw(FONT_SMALL, 19, 513, tip, col4(0, 0, 0, 220), 0);
-        text_draw(FONT_SMALL, 18, 512, tip, COL_WHITE, 0);
+        text_draw(FONT_SMALL, 943, 513, tip, col4(0, 0, 0, 220), 2);
+        text_draw(FONT_SMALL, 942, 512, tip, COL_WHITE, 2);
     }
     g_prompt[0] = 0;
     if (p->msg_timer > 0 && p->msg[0] && !endings_active()) {
