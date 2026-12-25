@@ -44,6 +44,7 @@ jobs:
           make install
           cd ..
           arm-vita-eabi-gcc -O2 -c "$GITHUB_WORKSPACE/vitagl/shacccgext-stub.c" -o shacccgext-stub.o
+          rm -f "$VITASDK/arm-vita-eabi/lib/libSceShaccCgExt.a"
           arm-vita-eabi-ar rcs "$VITASDK/arm-vita-eabi/lib/libSceShaccCgExt.a" shacccgext-stub.o
 
       - name: Build
