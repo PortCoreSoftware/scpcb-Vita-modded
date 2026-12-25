@@ -583,3 +583,7 @@ int main(int argc, char **argv)
     sceKernelExitProcess(g_ret);
     return g_ret;
 }
+
+int sceKernelGetModel(void);
+
+int plat_is_pstv(void) { return sceKernelGetModel() == 0x20000; }   /* (SCE_KERNEL_MODEL_VITATV) */
