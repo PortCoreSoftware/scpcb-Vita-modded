@@ -976,7 +976,7 @@ void endings_hud(void)
         text_draw(FONT_SMALL, x, y + 88, buf, COL_WHITE, 0);
         snprintf(buf, sizeof(buf), "Ending: %s", g_ending);
         text_draw(FONT_SMALL, x, y + 110, buf, col4(180, 180, 180, 255), 0);
-        text_draw(FONT_SMALL, 480, y + 144, "Press X (or tap) to return to the main menu.", col4(200, 200, 200, 255), 1);
+        text_draw(FONT_SMALL, 480, y + 144, "Press " BI_CROSS " (or tap) to return to the main menu.", col4(200, 200, 200, 255), 1);
     }
 }
 
