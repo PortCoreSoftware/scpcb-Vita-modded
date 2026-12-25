@@ -1725,7 +1725,7 @@ void items_overlays_draw(void)
             } else if (!strcmp(t->doc, "doc372")) {
                 int c3 = (atoi(G.w->access_code) * 3) % 10000;
                 snprintf(code, sizeof(code), "%d", c3 < 1000 ? c3 + 1000 : c3);
-                text_draw(FONT_BIG, x0 + 383.0f * sx, y0 + 734.0f * sx - 20.0f, code, col4(37, 45, 137, 255), 1);
+                text_draw(FONT_JOURNAL, x0 + 383.0f * sx, y0 + 734.0f * sx - 20.0f, code, col4(37, 45, 137, 255), 1);
             }
         }
     }
