@@ -138,3 +138,27 @@ void achv_popups_draw(float dt)
             g_pop[i].on = 0;
     }
 }
+
+void achv_save(Buf *b)
+{
+    buf_put(b, "ACH1", 4);
+    buf_i32(b, ACHV_COUNT);
+    buf_put(b, g_have, ACHV_COUNT);
+}
+
+void achv_load(Buf *b)
+{
+    char t[4];
+    int n;
+    achv_reset();
+    if (b->bad || b->pos + 4 > b->n) return;
+    buf_get(b, t, 4);
+    if (memcmp(t, "ACH1", 4)) { b->pos -= 4; return; }
+    n = rd_i32(b);
+    if (n < 0 || n > 256) { b->bad = 1; return; }
+    {
+        unsigned char tmp[256];
+        buf_get(b, tmp, (size_t)n);
+        memcpy(g_have, tmp, (size_t)(n < ACHV_COUNT ? n : ACHV_COUNT));
+    }
+}
