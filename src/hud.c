@@ -18,7 +18,7 @@ static vec3 g_hand_at;
 
 void hud_hand(int kind, vec3 at)
 {
-    if (g_hand && kind == 2) return;         
+    if (g_hand && kind == 2) return;
     g_hand = kind;
     g_hand_at = at;
 }
@@ -30,7 +30,7 @@ static void draw_hand(void)
     float pitch, yaw, roll, yv, pv;
     const float sz = 48.0f;
     if (!h1) { h1 = img_get("gfx/handsymbol.png", TEXF_CLAMP | TEXF_NOMIP); h2 = img_get("gfx/handsymbol2.png", TEXF_CLAMP | TEXF_NOMIP); }
-    if (g_hand == 3) { ui_image(h1, 480.0f - sz / 2, 272.0f - sz / 2, sz, sz, COL_WHITE); return; }   /* (DrawHandIcon) */
+    if (g_hand == 3) { ui_image(h1, 480.0f - sz / 2, 272.0f - sz / 2, sz, sz, COL_WHITE); return; }
     player_camera(&eye, &pitch, &yaw, &roll);
     d = v3sub(g_hand_at, eye);
     yv = wrap_angle(yaw - point_yaw(eye, g_hand_at));
@@ -51,11 +51,13 @@ static void meter(float x, float y, float frac, const Tex *icon, const Tex *seg,
     n = (int)(((w - 2.0f) * clampf(frac, 0.0f, 1.0f)) / 7.5f);
     for (i = 0; i < n; i++) ui_image(seg, x + 2.0f + 7.5f * (float)i, y + 2.0f, 6.0f, h - 4.0f, c);
     if (icon) {
-             ui_rect(x - 38.0f, y - 6.0f, 28.0f, 28.0f, col4(0, 0, 0, 255));
+
+        ui_rect(x - 38.0f, y - 6.0f, 28.0f, 28.0f, col4(0, 0, 0, 255));
         ui_frame(x - 39.0f, y - 7.0f, 30.0f, 30.0f, 1.0f, COL_WHITE);
         ui_image(icon, x - 38.0f, y - 6.0f, 28.0f, 28.0f, COL_WHITE);
     }
 }
+
 static void hud_view_overlays(void)
 {
     Player *p = &G.pl;
@@ -73,7 +75,7 @@ static void hud_view_overlays(void)
 int hud_dark_alpha(void)
 {
     Player *p = &G.pl;
-    float a = p->dark;           
+    float a = p->dark;
     if (p->kill_timer < 0) a = maxf(a, minf(-p->kill_timer / 150.0f, 1.0f));
     return a > 0.0f ? (int)(clampf(a, 0, 1) * 255.0f) : 0;
 }
@@ -121,6 +123,7 @@ void hud_draw(float fps)
     if (G.set.hud && p->kill_timer >= 0 && !endings_active()) {
         float x = 56.0f, y = 544.0f - 72.0f;
         const Tex *si = p->crouch ? sneak_icon : sprint_icon;
+
         if (p->eye_irritation > 0) ui_rect(x - 42.0f, y - 10.0f, 36.0f, 36.0f, col4(200, 0, 0, 255));
         meter(x, y, p->blink_timer / p->blink_freq, blink_icon, blink_seg, COL_WHITE);
         meter(x, y + 34.0f, p->stamina / 100.0f, si ? si : NULL, stam_seg, COL_WHITE);
