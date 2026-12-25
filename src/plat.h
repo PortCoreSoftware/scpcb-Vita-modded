@@ -35,6 +35,7 @@ typedef struct {
 } Input;
 
 int plat_init(int *width, int *height);
+int plat_is_pstv(void);            /* 1 on a PlayStation TV */
 int plat_aa(void);                 /* the anti-aliasing the screen was set up with: 0 off, 1 2x, 2 4x */
 void plat_shutdown(void);
 void plat_poll(Input *in);
