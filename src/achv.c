@@ -107,53 +107,34 @@ void achv_icon(int id, float x, float y, float size)
 
 void achv_popups_draw(float dt)
 {
-    const float w = 300.0f, h = 72.0f, f = dt * 70.0f;
+    const float k = 544.0f / 768.0f, w = (float)(int)(264 * k), h = (float)(int)(84 * k), f = dt * 70.0f;
+    const Tex *white = img_get("gfx/menu/menuwhite.jpg", TEXF_CLAMP), *black = img_get("gfx/menu/menublack.jpg", TEXF_CLAMP);
     int i, j;
     for (i = 0; i < MAX_POP; i++) {
-        float x, y;
+        float x, y, ix, iy;
         char buf[96];
         if (!g_pop[i].on) continue;
-        y = 544.0f - h;
+        y = 0.0f;
         for (j = 0; j < MAX_POP; j++)
-            if (j != i && g_pop[j].on && g_pop[j].order > g_pop[i].order) y -= h;
+            if (j != i && g_pop[j].on && g_pop[j].order > g_pop[i].order) y += h;
         x = 960.0f + g_pop[i].x;
-        ui_rect(x, y, w, h, col4(20, 20, 20, 235));
-        ui_frame(x, y, w, h, 2, col4(140, 140, 140, 255));
-        achv_icon(g_pop[i].id, x + 8, y + 8, 56);
+        ui_image_uv(white, x, y, w, h, 0, 0, w / 256.0f, h / 256.0f, COL_WHITE);
+        ui_image_uv(black, x + 2, y + 2, w - 4, h - 4, 0, 0, (w - 4) / 256.0f, (h - 4) / 256.0f, COL_WHITE);
+        ix = x + 10 * k;
+        iy = y + 10 * k;
+        ui_rect(ix, iy, 64 * k, 64 * k, col4(0, 0, 0, 255));
+        achv_icon(g_pop[i].id, ix, iy, 64 * k);
+        ui_frame(ix, iy, 64 * k, 64 * k, 1, col4(50, 50, 50, 255));
         snprintf(buf, sizeof(buf), "Achievement Unlocked - %s", k_achv[g_pop[i].id][0]);
-        text_draw_wrap(FONT_SMALL, x + 72, y + 10, w - 80, buf, COL_WHITE, 2);
+        text_draw_wrap(FONT_SMALL, x + 84 * k, iy, w - 94 * k, buf, COL_WHITE, 0);
         if (g_pop[i].t > 0 && g_pop[i].t < 70.0f * 7.0f) {
             g_pop[i].t += f;
-            g_pop[i].x = maxf(g_pop[i].x - 5.0f * f, -w);
+            g_pop[i].x = maxf(g_pop[i].x - 4.0f * f, -w);
         } else if (g_pop[i].t >= 70.0f * 7.0f)
             g_pop[i].t = -1;
         else if (g_pop[i].x < 0)
-            g_pop[i].x = minf(g_pop[i].x + 5.0f * f, 0.0f);
+            g_pop[i].x = minf(g_pop[i].x + 4.0f * f, 0.0f);
         else
             g_pop[i].on = 0;
-    }
-}
-
-void achv_save(Buf *b)
-{
-    buf_put(b, "ACH1", 4);
-    buf_i32(b, ACHV_COUNT);
-    buf_put(b, g_have, ACHV_COUNT);
-}
-
-void achv_load(Buf *b)
-{
-    char t[4];
-    int n;
-    achv_reset();
-    if (b->bad || b->pos + 4 > b->n) return;
-    buf_get(b, t, 4);
-    if (memcmp(t, "ACH1", 4)) { b->pos -= 4; return; }
-    n = rd_i32(b);
-    if (n < 0 || n > 256) { b->bad = 1; return; }
-    {
-        unsigned char tmp[256];
-        buf_get(b, tmp, (size_t)n);
-        memcpy(g_have, tmp, (size_t)(n < ACHV_COUNT ? n : ACHV_COUNT));
     }
 }
