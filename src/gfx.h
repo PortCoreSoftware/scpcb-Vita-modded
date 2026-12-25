@@ -99,7 +99,15 @@ int gfx_composite(const Tex *scene, float u0, float v0, float u1, float v1, cons
 void ui_blend_off(int on);       /* no blending (opaque full-screen copies: the stretched 3D view) */
 
 /* fonts */
-enum { FONT_SMALL, FONT_MED, FONT_BIG, FONT_DIGI, FONT_COUNT };
+enum { FONT_SMALL, FONT_MED, FONT_BIG, FONT_DIGI, FONT_MSG, FONT_MENU, FONT_JOURNAL, FONT_COUNT };
+/* button pictures inside any text (data/buttonsicon/NAME.png) */
+#define BI_CROSS    "\001"
+#define BI_CIRCLE   "\002"
+#define BI_SQUARE   "\003"
+#define BI_TRIANGLE "\004"
+#define BI_L        "\005"
+#define BI_R        "\006"
+#define BI_START    "\007"
 int font_init(void);
 float text_width(int font, const char *s);
 float text_height(int font);
