@@ -128,8 +128,11 @@ void items_preload(void)
         }
 }
 
+static unsigned char g_settled[sizeof(g_items) / sizeof(g_items[0])];
+
 void items_reset(void)
 {
+    memset(g_settled, 0, sizeof(g_settled));
     int i;
     memset(g_items, 0, sizeof(g_items));
     g_nitems = 0;
@@ -304,6 +307,9 @@ int inv_has_name(const char *name)
 }
 
 int inventory_open(void) { return g_inv_open || g_other >= 0; }
+
+/* 1 while Circle has something else to do (put away an item, the radio, the navigator, a document) */
+int items_circle_busy(void) { return G.selected_item >= 0 || g_radio_on >= 0 || g_nav_on >= 0 || g_doc_shown >= 0; }
 int item_other_open(void) { return g_other >= 0; }
 int items_nav_held(void) { return g_nav_on >= 0; }
 
@@ -363,6 +369,17 @@ void items_update(void)
         float d;
         if (!it->alive || it->picked) continue;
         it->dist = v3dist(it->pos, G.pl.pos);
+        /* placed items left in the air are set down on what is under them, once the player is near (the
+         * room's collision is loaded by then) */
+        if (!g_settled[i] && it->drop_speed == 0.0f && !it->in && it->dist < 6.0f && G.w) {
+            float t;
+            vec3 a = v3add(it->pos, v3(0, 0.03f, 0)), b = v3add(it->pos, v3(0, -1.0f, 0));
+            if (world_pick(G.w, a, b, &t, NULL)) {
+                float floor_y = a.y + (b.y - a.y) * t + 0.005f;
+                if (floor_y < it->pos.y - 0.04f) it->pos.y = floor_y;
+                g_settled[i] = 1;
+            }
+        }
         if (it->drop_speed != 0.0f) {
 
             float t;
@@ -823,7 +840,7 @@ static void use_item(int idx)
         return;
     }
     if (!strcmp(t, "bat") || !strcmp(t, "18vbat") || !strcmp(t, "killbat")) {
-        player_msg("Move the battery onto a device (Triangle in the inventory) to put it in.", 5);
+        player_msg("Move the battery onto a device (" BI_TRIANGLE " in the inventory) to put it in.", 5);
         return;
     }
     if (!strcmp(t, "scp513")) {
@@ -1014,7 +1031,8 @@ static void other_draw(void)
         other_slot_xy(g_other_sel, n, &x, &y);
         text_draw(FONT_SMALL, x + 32.0f, y + 70.0f, item_name(&g_items[idx]), COL_WHITE, 1);
     }
-    text_draw(FONT_SMALL, 480, 500, g_other_move >= 0 ? "X / Triangle  place   O  cancel" : "X  use / read   Triangle  move   Square  drop   O  close",
+    if (plat_is_pstv())
+    text_draw(FONT_SMALL, 480, 500, g_other_move >= 0 ? BI_CROSS " / " BI_TRIANGLE " place   " BI_CIRCLE " cancel" : BI_CROSS " use / read   " BI_TRIANGLE " move   " BI_SQUARE " drop   " BI_CIRCLE " close",
               col4(200, 200, 200, 255), 1);
 }
 
@@ -1293,7 +1311,8 @@ void inventory_draw(void)
             text_draw(FONT_SMALL, 480, 160, buf, col4(200, 200, 200, 255), 1);
         }
     }
-    text_draw(FONT_SMALL, 480, 470, g_inv_move >= 0 ? "X / Triangle  place or combine   O cancel" : "X  use / read   Triangle  move / combine   Square  drop   O  close",
+    if (plat_is_pstv())
+    text_draw(FONT_SMALL, 480, 470, g_inv_move >= 0 ? BI_CROSS " / " BI_TRIANGLE " place or combine   " BI_CIRCLE " cancel" : BI_CROSS " use / read   " BI_TRIANGLE " move / combine   " BI_SQUARE " drop   " BI_CIRCLE " close",
               col4(200, 200, 200, 255), 1);
 }
 
@@ -1712,7 +1731,7 @@ void items_overlays_draw(void)
         else if (!strcmp(t->name, "Drawing") && g_items[g_doc_shown].state >= 1.0f)
             snprintf(rel, sizeof(rel), "gfx/docs/1048_%d.jpg", clampi((int)g_items[g_doc_shown].state, 1, 20));
         else snprintf(rel, sizeof(rel), "gfx/docs/%s.jpg", t->doc);
-        d = img_get(rel, TEXF_CLAMP);
+        d = img_get(rel, TEXF_CLAMP | TEXF_NOMIP);
         w = (float)d->w * h / (float)(d->h ? d->h : 1);
         if (w > 940) { h *= 940 / w; w = 940; }
         ui_image(d, 480 - w / 2, 272 - h / 2, w, h, COL_WHITE);
@@ -1721,11 +1740,11 @@ void items_overlays_draw(void)
             float sx = w / 581.0f, x0 = 480 - w / 2, y0 = 272 - h / 2;
             char code[8];
             if (!strcmp(t->doc, "bn")) {
-                text_draw(FONT_MED, x0 + 277.0f * sx, y0 + 469.0f * sx - 11.0f, G.w->access_code, col4(0, 0, 0, 255), 1);
+                text_draw(FONT_JOURNAL, x0 + 277.0f * sx, y0 + 469.0f * sx - 18.0f, G.w->access_code, col4(0, 0, 0, 255), 1);
             } else if (!strcmp(t->doc, "doc372")) {
                 int c3 = (atoi(G.w->access_code) * 3) % 10000;
                 snprintf(code, sizeof(code), "%d", c3 < 1000 ? c3 + 1000 : c3);
-                text_draw(FONT_JOURNAL, x0 + 383.0f * sx, y0 + 734.0f * sx - 20.0f, code, col4(37, 45, 137, 255), 1);
+                text_draw(FONT_JOURNAL, x0 + 383.0f * sx, y0 + 734.0f * sx - 18.0f, code, col4(37, 45, 137, 255), 1);
             }
         }
     }
