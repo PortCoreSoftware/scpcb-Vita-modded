@@ -298,6 +298,7 @@ static void free_game(void)
 }
 
 static void screens_load(void);
+static int g_kp_door = -1, g_screen_shown = -1, g_save_spot;
 
 /* the sounds heard all the time, asked for while the world loads so the decoder has them before they are first
  * heard (a sound decoded on first use starts a little late) */
@@ -364,6 +365,14 @@ static int begin_world(const char *seed, int intro)
 {
     float x, y, z, yaw;
     free_game();
+    /* nothing left open from the game before (a death at a keypad or a screen) */
+    g_kp_door = -1;
+    g_screen_shown = -1;
+    g_save_spot = 0;
+    G.in_menu = 0;
+    G.screen_hover = 0;
+    G.door_hit = -1;
+    G.closest_item = -1;
     preload_sounds();
     loading_pick();
     loading_draw(5);
@@ -804,7 +813,7 @@ static void render_world(void)
 
 /* ---------------------------------------------------------------- keypad (DrawGUI's SelectedDoor keypad) */
 
-static int g_kp_door = -1, g_kp_sel;
+static int g_kp_sel;
 static char g_kp_in[8], g_kp_msg[24];
 static float g_kp_timer;
 
@@ -926,7 +935,7 @@ static void keypad_draw(void)
 
 typedef struct { int room; vec3 pos; char img[24]; } Screen;
 static Screen *g_screens;
-static int g_nscreens, g_screen_shown = -1;
+static int g_nscreens;
 
 static void screens_load(void)
 {
@@ -1007,8 +1016,6 @@ static void screens_draw(void)
 }
 
 /* Euclid's save spots: a room screen being looked at (or shown), a security monitor close in front */
-static int g_save_spot;
-
 static int save_spot_near(void) { return g_save_spot; }
 
 static void update_doors_input(void)
@@ -1052,7 +1059,7 @@ static void update_doors_input(void)
     {
         int was = g_save_spot;
         g_save_spot = G.screen_hover || g_screen_shown >= 0 || events_save_monitor_near(eye, fwd);
-        if (G.set.difficulty == 1 && g_save_spot && !was && G.pl.msg_timer <= 0) player_msg("Pause (START) to save.", 4);
+        if (G.set.difficulty == 1 && g_save_spot && !was && G.pl.msg_timer <= 0) player_msg("Press " BI_CIRCLE " to save.", 4);
     }
 #ifndef __vita__
     if (getenv("SCP_HAND_TEST")) {
@@ -1061,6 +1068,11 @@ static void update_doors_input(void)
         hud_hand(2, v3(eye.x - sinf(a * DEG2RAD), eye.y - 0.4f, eye.z + cosf(a * DEG2RAD)));
     }
 #endif
+    if (G.closest_door >= 0 && G.closest_item >= 0) {
+        /* (a button behind the player gives way to an item in front) */
+        vec3 to = v3norm(v3sub(G.w->doors[G.closest_door].btn[clampi(which, 0, 1)], eye));
+        if (v3dot(to, fwd) < 0.82f) G.closest_door = -1;
+    }
     if (G.closest_door < 0 || G.pl.kill_timer < 0) return;
     hud_prompt("X  press the button");
     hud_hand(1, G.w->doors[G.closest_door].btn[clampi(which, 0, 1)]);
@@ -1241,6 +1253,28 @@ static void hitch_log(double work)
     plat_log("BENCH hitch %.1f ms (%s):%s", work * 1000.0, G.pl.room >= 0 ? world_room_name(G.w, G.pl.room) : "-", b);
 }
 
+/* the difficulty's saveType: Safe anywhere, Euclid at the screens and monitors, Keter only as it quits; never in
+ * the intro, at Gate A or up Gate B's elevator. 1: saved on Keter, the game is to be left */
+static int do_save(void)
+{
+    const char *rn = G.pl.room >= 0 ? world_room_name(G.w, G.pl.room) : "";
+    int here = strcmp(rn, "173") && strcmp(rn, "gatea") &&
+               !(!strcmp(rn, "exit1") && G.pl.pos.y - G.w->rooms[G.pl.room].off.y > 1040.0f * RS);
+    if (G.set.difficulty == 2) {
+        if (!here || G.no_save) player_msg("You cannot save in this location.", 4);
+        else if (save_game(G.save_name) == 0) return 1;
+        else player_msg("The game could not be saved (is the memory card full?).", 5);
+    } else if (!here) player_msg("You cannot save in this location.", 4);
+    else if (G.no_save) player_msg("You cannot save at this moment.", 4);
+    else if (G.set.difficulty == 1 && !save_spot_near()) player_msg("Saving is only permitted on clickable monitors scattered throughout the facility.", 5);
+    else if (save_game(G.save_name) == 0) {
+        player_msg("Game progress saved.", 4);
+        snd_play(snd_get(G.set.difficulty == 1 ? "General/Save2" : "General/Save1"), 1.0f, 0, 0);
+    } else
+        player_msg("The game could not be saved (is the memory card full?).", 5);
+    return 0;
+}
+
 static void play_frame(void)
 {
     int hit;
@@ -1253,6 +1287,9 @@ static void play_frame(void)
         return;
     }
     world_update_doors(G.w, G.dt, &G.pl.pos, &hit);
+    /* Circle with nothing open and nothing to put away: save (asked before the overlays take the press) */
+    int circle_save = (G.in.pressed & BTN_CIRCLE) && !G.in_menu && !inventory_open() && !keypad_is_open() && !scp294_active() &&
+                      !items_circle_busy() && G.pl.kill_timer >= 0 && G.pl.playable;
     inventory_update();
     keypad_update();
     scp294_update();
@@ -1289,6 +1326,10 @@ static void play_frame(void)
     PH_MARK(PH_MOVE);
     npcs_update();
     PH_MARK(PH_NPCS);
+    if (circle_save && !G.in_menu) {
+        if (G.set.difficulty == 2) player_msg("Use Save & Quit in the pause menu.", 4);
+        else do_save();
+    }
     events_update();
     PH_MARK(PH_EVENTS);
     /* (darkA: SCP-294's panel, the S-NAV in the hand, a screen looked at) */
@@ -1719,24 +1760,7 @@ int main(int argc, char **argv)
             act = menu_frame(G.dt);
             if (act == MENU_RESUME) { g_state = ST_PLAY; audio_pause(0); }
             else if (act == MENU_SAVE) {
-                /* the difficulty's saveType: Safe anywhere, Euclid at the screens and monitors, Keter only as it
-                 * quits; never in the intro, at Gate A or up Gate B's elevator */
-                const char *rn = G.pl.room >= 0 ? world_room_name(G.w, G.pl.room) : "";
-                int here = strcmp(rn, "173") && strcmp(rn, "gatea") &&
-                           !(!strcmp(rn, "exit1") && G.pl.pos.y - G.w->rooms[G.pl.room].off.y > 1040.0f * RS);
-                int quit = 0;
-                if (G.set.difficulty == 2) {
-                    if (!here || G.no_save) player_msg("You cannot save in this location.", 4);
-                    else if (save_game(G.save_name) == 0) quit = 1;
-                    else player_msg("The game could not be saved (is the memory card full?).", 5);
-                } else if (!here) player_msg("You cannot save in this location.", 4);
-                else if (G.no_save) player_msg("You cannot save at this moment.", 4);
-                else if (G.set.difficulty == 1 && !save_spot_near()) player_msg("Saving is only permitted on clickable monitors scattered throughout the facility.", 5);
-                else if (save_game(G.save_name) == 0) {
-                    player_msg("Game progress saved.", 4);
-                    snd_play(snd_get(G.set.difficulty == 1 ? "General/Save2" : "General/Save1"), 1.0f, 0, 0);
-                }
-                else player_msg("The game could not be saved (is the memory card full?).", 5);
+                int quit = do_save();
                 if (quit) {
                     /* Keter: Save & Quit */
                     free_game();
