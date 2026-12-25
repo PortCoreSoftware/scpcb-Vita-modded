@@ -679,6 +679,8 @@ static int upload(Tex *t, const unsigned char *px, int w, int h, int comps, int 
 {
     GLenum f = comps == 4 ? GL_RGBA : GL_RGB;
     memset(t, 0, sizeof(*t));
+    /* a mipmapped texture that is not a power of two does not show on the Vita (the documents) */
+    if ((w & (w - 1)) || (h & (h - 1))) flags |= TEXF_NOMIP;
     t->w = w;
     t->h = h;
     t->has_alpha = 0;
@@ -1081,6 +1083,50 @@ typedef struct {
 
 static Font g_font[FONT_COUNT];
 
+#define ICON_PX 40
+static Tex g_icon[7];
+static int g_icon_state[7];   /* 0 not tried, 1 loaded, -1 missing */
+
+/* the 400x400 pictures shrunk (area average) so they stay smooth at text size */
+static const Tex *button_icon(int i)
+{
+    static const char *const name[7] = { "XBtn", "CircleBtn", "SquareBtn", "TriangleBtn", "LBtn", "RBtn", "StartBtn" };
+    static unsigned char small[ICON_PX * ICON_PX * 4];
+    char rel[64], path[600];
+    unsigned char *px;
+    int w, h, n, x, y, k;
+    if (g_icon_state[i]) return g_icon_state[i] > 0 ? &g_icon[i] : NULL;
+    g_icon_state[i] = -1;
+    snprintf(rel, sizeof(rel), "buttonsicon/%s.png", name[i]);
+    px = stbi_load(data_path(path, sizeof(path), rel), &w, &h, &n, 4);
+    if (!px || w < ICON_PX || h < ICON_PX) {
+        plat_log("button icon %s missing or too small", rel);
+        stbi_image_free(px);
+        return NULL;
+    }
+    for (y = 0; y < ICON_PX; y++)
+        for (x = 0; x < ICON_PX; x++) {
+            unsigned sum[4] = { 0, 0, 0, 0 }, cnt = 0;
+            int sx, sy;
+            for (sy = y * h / ICON_PX; sy < (y + 1) * h / ICON_PX; sy++)
+                for (sx = x * w / ICON_PX; sx < (x + 1) * w / ICON_PX; sx++, cnt++) {
+                    const unsigned char *q = px + (sy * w + sx) * 4;
+                    sum[0] += (unsigned)q[0] * q[3];
+                    sum[1] += (unsigned)q[1] * q[3];
+                    sum[2] += (unsigned)q[2] * q[3];
+                    sum[3] += q[3];
+                }
+            for (k = 0; k < 3; k++) small[(y * ICON_PX + x) * 4 + k] = (unsigned char)(sum[3] ? sum[k] / sum[3] : 0);
+            small[(y * ICON_PX + x) * 4 + 3] = (unsigned char)(sum[3] / (cnt ? cnt : 1));
+        }
+    stbi_image_free(px);
+    tex_from_rgba(&g_icon[i], small, ICON_PX, ICON_PX, TEXF_NOMIP | TEXF_CLAMP);
+    g_icon_state[i] = 1;
+    return &g_icon[i];
+}
+
+static float icon_size(int font) { return g_font[font].size * 1.4f; }
+
 static int font_make(Font *f, const char *file, float px, int aw, int ah)
 {
     char path[600];
@@ -1118,19 +1164,22 @@ static int font_make(Font *f, const char *file, float px, int aw, int ah)
  * how many are still missing */
 int font_init(void)
 {
-    static const struct { const char *file; float px; int aw, ah; } spec[FONT_DIGI + 1] = {
+    static const struct { const char *file; float px; int aw, ah; } spec[FONT_COUNT] = {
         [FONT_SMALL] = {"gfx/font/cour.ttf", 16.0f, 256, 256},
         [FONT_MED] = {"gfx/font/courbd.ttf", 21.0f, 512, 256},
         [FONT_BIG] = {"gfx/font/courbd.ttf", 40.0f, 512, 512},
         [FONT_DIGI] = {"gfx/font/digi.ttf", 30.0f, 512, 256},
+        [FONT_MSG] = {"gfx/font/cour.ttf", 13.0f, 256, 256},
+        [FONT_MENU] = {"gfx/font/courbd.ttf", 26.0f, 512, 256},
+        [FONT_JOURNAL] = {"gfx/Journal.ttf", 36.0f, 512, 512},
     };
     char path[600];
     int i, missing = 0;
-    for (i = 0; i <= FONT_DIGI; i++) {
+    for (i = 0; i < FONT_COUNT; i++) {
         if (g_font[i].tex.id) continue;
         if (!plat_file_exists(data_path(path, sizeof(path), spec[i].file)) ||
             font_make(&g_font[i], spec[i].file, spec[i].px, spec[i].aw, spec[i].ah) < 0)
-            missing++;
+            if (i != FONT_JOURNAL) missing++;
     }
     return missing;
 }
@@ -1141,6 +1190,7 @@ float text_width(int font, const char *s)
     float w = 0;
     for (; *s; s++) {
         int c = (unsigned char)*s;
+        if (c >= 1 && c <= 7) { w += icon_size(font); continue; }
         if (c < 32 || c >= 128) c = '?';
         w += f->ch[c - 32].xadvance;
     }
@@ -1161,6 +1211,15 @@ float text_draw(int font, float x, float y, const char *s, Col c, int align)
     for (; *s; s++) {
         stbtt_aligned_quad q;
         int c2 = (unsigned char)*s;
+        if (c2 >= 1 && c2 <= 7) {
+            const Tex *ic = button_icon(c2 - 1);
+            float sz = icon_size(font);
+            /* (a black draw is the text's shadow) */
+            Col tint = (c.r | c.g | c.b) ? col4(255, 255, 255, c.a) : c;
+            if (ic) ui_image(ic, px, y - f->ascent * 0.5f - sz * 0.45f, sz, sz, tint);
+            px += sz;
+            continue;
+        }
         if (c2 < 32 || c2 >= 128) c2 = '?';
         stbtt_GetPackedQuad(f->ch, f->aw, f->ah, c2 - 32, &px, &y, &q, 0);
         if (c2 != ' ') ui_image_uv(&f->tex, q.x0, q.y0, q.x1 - q.x0, q.y1 - q.y0, q.s0, q.t0, q.s1, q.t1, c);
@@ -1177,8 +1236,11 @@ float text_draw_wrap(int font, float x, float y, float w, const char *s, Col c, 
         float lw = 0;
         while (s[n] && s[n] != '\n' && n < (int)sizeof(line) - 1) {
             int ch = (unsigned char)s[n];
-            if (ch < 32 || ch >= 128) ch = '?';
-            lw += g_font[font].ch[ch - 32].xadvance;
+            if (ch >= 1 && ch <= 7) lw += icon_size(font);
+            else {
+                if (ch < 32 || ch >= 128) ch = '?';
+                lw += g_font[font].ch[ch - 32].xadvance;
+            }
             if (s[n] == ' ') last_space = n;
             if (lw > w && last_space > 0) { n = last_space; break; }
             n++;
