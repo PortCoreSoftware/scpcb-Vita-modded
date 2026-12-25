@@ -53,6 +53,31 @@ static const char *room_fs =
     VER "uniform sampler2D tDiff;\nuniform sampler2D tLm;\n"
     "varying hv4 vCol;\nvarying vec2 vT0;\nvarying vec2 vT1;\nvarying hv4 vFog;\nvarying hv4 vAmb;\n"
     "void main() { gl_FragColor = (H4(texture2D(tLm, vT1)) * vCol + vAmb) * H4(texture2D(tDiff, vT0)) + vFog; }\n";
+/* room + bump map. aLight is the direction to the room's lights in the vertex's tangent space (room.c), packed into
+ * 0..1. The lightmap already holds the flat surface's lighting, so only the difference from a flat normal is applied */
+static const char *bump_vs =
+    VER "attribute vec3 aPos;\nattribute vec4 aCol;\nattribute vec2 aUv0;\nattribute vec2 aUv1;\nattribute vec4 aLight;\n" COMMON_VS
+    "uniform float scale;\nuniform float amb;\n"
+    "varying hv4 vCol;\nvarying vec2 vT0;\nvarying vec2 vT1;\nvarying hv4 vFog;\nvarying hv4 vAmb;\nvarying vec3 vL;\n"
+    "void main() {\n"
+    "  gl_Position = c0 * aPos.x + c1 * aPos.y + c2 * aPos.z + c3;\n"
+    "  float d = dot(fogp.xyz, aPos) + fogp.w;\n"
+    "  float f = clamp(fogk.x - d * fogk.y, 0.0, 1.0);\n"
+    "  vCol = vec4(aCol.rgb * f * scale, aCol.a);\n"
+    "  vFog = vec4(fogc.rgb * (1.0 - f), 0.0);\n"
+    "  vAmb = vec4(vec3(amb * f * scale), 0.0);\n"
+    "  vT0 = aUv0; vT1 = aUv1;\n"
+    "  vL = aLight.xyz * 2.0 - vec3(1.0);\n"
+    "}\n";
+static const char *bump_fs =
+    VER "uniform sampler2D tDiff;\nuniform sampler2D tLm;\nuniform sampler2D tBump;\n"
+    "varying hv4 vCol;\nvarying vec2 vT0;\nvarying vec2 vT1;\nvarying hv4 vFog;\nvarying hv4 vAmb;\nvarying vec3 vL;\n"
+    "void main() {\n"
+    "  vec3 n = texture2D(tBump, vT0).xyz * 2.0 - vec3(1.0);\n"
+    "  float k = clamp(1.0 + 2.0 * (dot(n, vL) - vL.z), 0.4, 1.6);\n"
+    "  gl_FragColor = (H4(texture2D(tLm, vT1)) * vCol + vAmb) * H4(texture2D(tDiff, vT0)) * H4(k) + vFog;\n"
+    "}\n";
+
 static const char *room_cut_fs =
     VER "uniform sampler2D tDiff;\nuniform sampler2D tLm;\n"
     "varying hv4 vCol;\nvarying vec2 vT0;\nvarying vec2 vT1;\nvarying hv4 vFog;\nvarying hv4 vAmb;\n"
@@ -292,6 +317,7 @@ static int make_prog(Program *p, const char *vs, const char *fs, const char *nam
     p->a_nrm = glGetAttribLocation(p->id, "aNrm");
     p->a_bone = glGetAttribLocation(p->id, "aBone");
     p->a_w = glGetAttribLocation(p->id, "aW");
+    p->a_light = glGetAttribLocation(p->id, "aLight");
     for (i = 0; i < 4; i++) {
         snprintf(u, sizeof(u), "c%d", i);
         p->u_c[i] = glGetUniformLocation(p->id, u);
@@ -310,6 +336,10 @@ static int make_prog(Program *p, const char *vs, const char *fs, const char *nam
     glUseProgram(p->id);
     if (p->u_tex0 >= 0) glUniform1i(p->u_tex0, 0);
     if (p->u_tex1 >= 0) glUniform1i(p->u_tex1, 1);
+    {
+        GLint tb = glGetUniformLocation(p->id, "tBump");
+        if (tb >= 0) glUniform1i(tb, 2);
+    }
 #ifdef __vita__
     plat_log("program %s ready%s", name, from_bank ? " (prebuilt)" : " (compiled)");
 #else
@@ -354,12 +384,27 @@ static int make_prog_p(Program *p, const char *prelude, const char *vs, const ch
     return make_prog_p2(p, prelude, NULL, vs, fs, name);
 }
 
+/* optional: without it rooms are drawn as before. It is not in the shipped shader bank, so on the Vita it needs
+ * libshacccg.suprx until it has been baked */
+static void make_bump(const char *pre)
+{
+#ifdef __vita__
+    FILE *f = fopen(pre == g_pre_full ? "app0:shaders/room_bump.f32.bin" : "app0:shaders/room_bump.bin", "rb");
+    if (!f) f = fopen("ur0:/data/libshacccg.suprx", "rb");
+    if (!f) f = fopen("ur0:/data/external/libshacccg.suprx", "rb");
+    if (!f) { plat_log("bump maps off: no prebuilt shader and no libshacccg.suprx"); g_prog[PROG_ROOM_BUMP].id = 0; return; }
+    fclose(f);
+#endif
+    if (make_prog_p(&g_prog[PROG_ROOM_BUMP], pre, bump_vs, bump_fs, "room_bump")) g_prog[PROG_ROOM_BUMP].id = 0;
+}
+
 static int make_progs(const char *pre)
 {
     int bad = 0;
     bad |= make_prog_p(&g_prog[PROG_ROOM], pre, room_vs, room_fs, "room");
     bad |= make_prog_p(&g_prog[PROG_SPRITE], pre, sprite_vs, sprite_fs, "sprite");
     if (bad) return -1;
+    make_bump(pre);
     /* the others degrade: cut-out leaves drawn blended, models / NPCs skipped */
     /* (the cut-out test costs more in half precision: 17 instructions against 14, Vita3K + the Vita's compiler) */
     if (make_prog_p2(&g_prog[PROG_ROOM_CUT], pre, g_pre_full, room_vs, room_cut_fs, "room_cutout")) g_prog[PROG_ROOM_CUT] = g_prog[PROG_ROOM];
@@ -474,7 +519,7 @@ void gfx_use(int prog, const mat4 *model)
     glUniform2f(p->u_fogk, g_cam.fog_far / fs, 1.0f / fs);
     if (p->u_fogc >= 0) glUniform4f(p->u_fogc, g_cam.fog_color[0], g_cam.fog_color[1], g_cam.fog_color[2], 0.0f);
     if (p->u_scale >= 0) glUniform1f(p->u_scale, g_cam.bright);
-    if (p->u_amb >= 0 && (prog == PROG_ROOM || prog == PROG_ROOM_CUT)) glUniform1f(p->u_amb, g_cam.ambient);
+    if (p->u_amb >= 0 && (prog == PROG_ROOM || prog == PROG_ROOM_CUT || prog == PROG_ROOM_BUMP)) glUniform1f(p->u_amb, g_cam.ambient);
 }
 
 void gfx_set_lights(int prog, const float *dirs4, const float *cols4, int n, const float amb[3])
