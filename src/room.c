@@ -86,6 +86,134 @@ int room_read(Room *r, const char *id)
     return 0;
 }
 
+static float dot3(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+static void unit3(float *a)
+{
+    float l = sqrtf(dot3(a, a));
+    if (l > 1e-12f) { a[0] /= l; a[1] /= l; a[2] /= l; }
+}
+
+/* the game's normal maps, data/bmp/<name>.stx, and the room texture each belongs to */
+static const char *const BUMPS[][2] = {
+    { "concretefloor", "concretefloorbump" }, { "concretewall", "concretewallbump" },
+    { "containment_doors", "containmentdoorsbump" }, { "dirtymetal", "dirtymetalbump" },
+    { "grass2", "grass2bump" }, { "gravel", "gravelbump" }, { "metal3", "metal3bump" },
+    { "metalpanels2", "metalpanels2bump" }, { "metalpanels", "metalpanelsbump" }, { "misc", "miscbump" },
+    { "rockmoss", "rockmossbump" }, { "scp1162", "scp1162bump" }, { "scp1162wall", "scp1162wallbump" },
+    { "tilefloor", "tilebump" }, { "vent", "ventbump" }, { "whitewall", "whitewallbump" },
+};
+#define NBUMPS (sizeof(BUMPS) / sizeof(BUMPS[0]))
+
+/* loaded on first use and kept (rooms share them); NULL: the texture has no normal map */
+static const Tex *bump_get(const char *tex)
+{
+    static Tex t[NBUMPS];
+    static char tried[NBUMPS];
+    size_t i;
+    for (i = 0; i < NBUMPS; i++) {
+        if (strncmp(tex, BUMPS[i][0], 32)) continue;
+        if (!tried[i]) {
+            char rel[64], path[600];
+            tried[i] = 1;
+            snprintf(rel, sizeof(rel), "bmp/%s.stx", BUMPS[i][1]);
+            if (tex_load_stx(&t[i], data_path(path, sizeof(path), rel))) plat_log("normal map %s missing", rel);
+        }
+        return t[i].id ? &t[i] : NULL;
+    }
+    return NULL;
+}
+
+/* For the bumped batches: tangent and bitangent from the positions and UVs, then the direction to the room's lights
+ * (nearer and brighter ones count more) expressed in that frame */
+static void build_bump(Room *r)
+{
+    const RoomHeader *h = &r->hdr;
+    uint32_t i, k, v, nv = h->num_vertices;
+    int any = 0;
+    float *tb;                   /* per vertex: tangent, bitangent */
+    unsigned char *out;
+    r->bump = (const Tex **)calloc(h->num_textures + 1, sizeof(Tex *));
+    if (!r->bump || !g_prog[PROG_ROOM_BUMP].id) return;
+    for (i = 0; i < h->num_textures; i++) {
+        if ((r->bump[i] = bump_get(r->tex_names[i]))) any = 1;
+    }
+    if (!any) return;
+    tb = (float *)calloc(nv, 6 * sizeof(float));
+    out = (unsigned char *)calloc(nv, 4);
+    if (!tb || !out) {
+        free(tb);
+        free(out);
+        memset(r->bump, 0, h->num_textures * sizeof(Tex *));
+        return;
+    }
+    for (i = 0; i < h->num_batches; i++) {
+        const RoomBatch *b = &r->batches[i];
+        if (b->tex >= h->num_textures || !r->bump[b->tex]) continue;
+        for (k = 0; k + 2 < b->index_count; k += 3) {
+            uint32_t id[3];
+            const RoomVertex *p0, *p1, *p2;
+            float du1, dv1, du2, dv2, det;
+            int c, j;
+            for (j = 0; j < 3; j++) id[j] = b->base_vertex + r->indices[b->first_index + k + j];
+            p0 = &r->verts[id[0]];
+            p1 = &r->verts[id[1]];
+            p2 = &r->verts[id[2]];
+            du1 = p1->uv0[0] - p0->uv0[0];
+            dv1 = p1->uv0[1] - p0->uv0[1];
+            du2 = p2->uv0[0] - p0->uv0[0];
+            dv2 = p2->uv0[1] - p0->uv0[1];
+            det = du1 * dv2 - du2 * dv1;
+            if (fabsf(det) < 1e-12f) continue;
+            for (c = 0; c < 3; c++) {
+                float e1 = p1->pos[c] - p0->pos[c], e2 = p2->pos[c] - p0->pos[c];
+                float t = (e1 * dv2 - e2 * dv1) / det, bt = (e2 * du1 - e1 * du2) / det;
+                for (j = 0; j < 3; j++) {
+                    tb[id[j] * 6 + c] += t;
+                    tb[id[j] * 6 + 3 + c] += bt;
+                }
+            }
+        }
+    }
+    for (v = 0; v < nv; v++) {
+        float *t = &tb[v * 6], *bt = &tb[v * 6 + 3];
+        float n[3], l[3] = { 0, 0, 0 }, ts[3];
+        int c;
+        unit3(t);
+        unit3(bt);
+        n[0] = t[1] * bt[2] - t[2] * bt[1];
+        n[1] = t[2] * bt[0] - t[0] * bt[2];
+        n[2] = t[0] * bt[1] - t[1] * bt[0];
+        unit3(n);
+        for (i = 0; i < h->num_lights; i++) {
+            const RoomLight *L = &r->lights[i];
+            float d[3], dist, w;
+            for (c = 0; c < 3; c++) d[c] = L->pos[c] - r->verts[v].pos[c];
+            dist = sqrtf(dot3(d, d));
+            if (dist >= 6.0f || dist < 1e-4f) continue;            /* the reach world_model_light uses */
+            w = 1.0f - dist / 6.0f;
+            w = w * w * (L->color[0] + L->color[1] + L->color[2]) / dist;
+            for (c = 0; c < 3; c++) l[c] += d[c] * w;
+        }
+        unit3(l);
+        ts[0] = dot3(l, t);
+        ts[1] = dot3(l, bt);
+        ts[2] = fabsf(dot3(l, n));      /* the lights are on the visible side, whatever the winding */
+        if (dot3(l, l) < 0.5f) { ts[0] = 0.4f; ts[1] = -0.4f; ts[2] = 0.8f; }  /* no light in range */
+        if (ts[2] < 0.3f) ts[2] = 0.3f;
+        unit3(ts);
+        for (c = 0; c < 3; c++) out[v * 4 + c] = (unsigned char)((ts[c] * 0.5f + 0.5f) * 255.0f + 0.5f);
+        out[v * 4 + 3] = 255;
+    }
+    glGenBuffers(1, &r->light_vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, r->light_vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(4u * nv), out, GL_STATIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    r->gpu_bytes += 4u * nv;
+    plat_log("room %s: bump mapped", r->id);
+    free(tb);
+    free(out);
+}
+
 /* keeps only what the game needs after the upload: names, batches, collision, lights, waypoints */
 static void compact(Room *r)
 {
@@ -163,6 +291,7 @@ int room_upload(Room *r)
         stbi_image_free(r->lm_px[i]);
         r->lm_px[i] = NULL;
     }
+    build_bump(r);
     compact(r);
     r->uploaded = 1;
     return 0;
@@ -174,6 +303,7 @@ void room_free(Room *r)
     if (r->uploaded) {
         glDeleteBuffers(1, &r->vbo);
         glDeleteBuffers(1, &r->ibo);
+        if (r->light_vbo) glDeleteBuffers(1, &r->light_vbo);
         for (i = 0; i < (int)r->hdr.num_textures; i++) {
             char name[33];
             memcpy(name, r->tex_names[i], 32);
@@ -185,6 +315,7 @@ void room_free(Room *r)
     for (i = 0; i < ROOM_MAX_LM; i++)
         if (r->lm_px[i]) stbi_image_free(r->lm_px[i]);
     free(r->tex);
+    free(r->bump);
     free(r->coll.stamp);
     free(r->blob);
     memset(r, 0, sizeof(*r));
@@ -222,14 +353,21 @@ static float box_dist(const float *mn, const float *mx, vec3 p)
     return sqrtf(dx * dx + dy * dy + dz * dz);
 }
 
-static void set_pointers(const Program *p, uint32_t base)
+static void set_pointers(const Room *r, const Program *p, uint32_t base)
 {
+    if (p->a_light >= 0) {
+        glBindBuffer(GL_ARRAY_BUFFER, r->light_vbo);
+        glVertexAttribPointer((GLuint)p->a_light, 4, GL_UNSIGNED_BYTE, GL_TRUE, 4, (const char *)((size_t)base * 4));
+        glBindBuffer(GL_ARRAY_BUFFER, r->vbo);
+    }
     const char *o = (const char *)((size_t)base * sizeof(RoomVertex));
     glVertexAttribPointer((GLuint)p->a_pos, 3, GL_FLOAT, GL_FALSE, sizeof(RoomVertex), o);
     glVertexAttribPointer((GLuint)p->a_uv0, 2, GL_FLOAT, GL_FALSE, sizeof(RoomVertex), o + 12);
     glVertexAttribPointer((GLuint)p->a_uv1, 2, GL_FLOAT, GL_FALSE, sizeof(RoomVertex), o + 20);
     glVertexAttribPointer((GLuint)p->a_col, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(RoomVertex), o + 28);
 }
+
+static int is_bumped(const Room *r, const RoomBatch *b) { return b->tex < r->hdr.num_textures && r->bump[b->tex]; }
 
 /* draws the batches whose flags match (mask, want), merging neighbours with the same material */
 static void draw_set(const Room *r, int prog, const unsigned char *vis, uint32_t mask, uint32_t want)
@@ -242,6 +380,8 @@ static void draw_set(const Room *r, int prog, const unsigned char *vis, uint32_t
         uint32_t start, count, j;
         GLuint t0, t1;
         if (!vis[i] || (b->flags & mask) != want) { i++; continue; }
+        /* the opaque pass: bumped batches go with the bump program, the others with the plain one */
+        if ((mask & BATCH_ALPHA) && !(want & (BATCH_ALPHA | BATCH_CUTOUT)) && r->light_vbo && is_bumped(r, b) != (prog == PROG_ROOM_BUMP)) { i++; continue; }
         start = b->first_index;
         count = b->index_count;
         j = i + 1;
@@ -253,10 +393,11 @@ static void draw_set(const Room *r, int prog, const unsigned char *vis, uint32_t
             count += q->index_count;
             j++;
         }
-        if (b->base_vertex != base) { set_pointers(p, b->base_vertex); base = b->base_vertex; }
+        if (b->base_vertex != base) { set_pointers(r, p, b->base_vertex); base = b->base_vertex; }
         t0 = (b->tex < r->hdr.num_textures && r->tex[b->tex]) ? r->tex[b->tex]->id : tex_white()->id;
         t1 = (b->lm >= 0 && b->lm < ROOM_MAX_LM && r->lm[b->lm].id && !(b->flags & BATCH_NOLIGHTMAP)) ? r->lm[b->lm].id : tex_white()->id;
         if (t0 != b0) { glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, t0); b0 = t0; }
+        if (prog == PROG_ROOM_BUMP) { glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, r->bump[b->tex]->id); }
         if (t1 != b1) { glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, t1); b1 = t1; }
         glDrawElements(GL_TRIANGLES, (GLsizei)count, GL_UNSIGNED_SHORT, (const GLvoid *)((size_t)start * 2u));
         g_draw_stats.draws++;
@@ -276,11 +417,13 @@ static void attribs(const Program *p, int on)
         glEnableVertexAttribArray((GLuint)p->a_uv0);
         glEnableVertexAttribArray((GLuint)p->a_uv1);
         glEnableVertexAttribArray((GLuint)p->a_col);
+        if (p->a_light >= 0) glEnableVertexAttribArray((GLuint)p->a_light);
     } else {
         glDisableVertexAttribArray((GLuint)p->a_pos);
         glDisableVertexAttribArray((GLuint)p->a_uv0);
         glDisableVertexAttribArray((GLuint)p->a_uv1);
         glDisableVertexAttribArray((GLuint)p->a_col);
+        if (p->a_light >= 0) glDisableVertexAttribArray((GLuint)p->a_light);
     }
 }
 
@@ -312,6 +455,23 @@ static void measure(const Room *r, int prog, const unsigned char *vis, uint32_t 
     glEnable(GL_CULL_FACE);
 }
 #endif
+
+static void draw_opaque(const Room *r, int prog, const unsigned char *vis, const mat4 *m, int parts, unsigned part_bits)
+{
+    uint32_t mask = BATCH_ALPHA | BATCH_CUTOUT | (parts ? BATCH_PART_MASK : 0);
+    unsigned k;
+    gfx_use(prog, m);
+    attribs(&g_prog[prog], 1);
+    draw_set(r, prog, vis, mask, 0);
+    for (k = 1; parts && k < 16; k++) {
+        mat4 mk;
+        if (!(part_bits & (1u << k))) continue;
+        mk = m4_mul(*m, g_room_parts.xf[k]);
+        gfx_use(prog, &mk);
+        draw_set(r, prog, vis, mask, k << BATCH_PART_SHIFT);
+    }
+    attribs(&g_prog[prog], 0);
+}
 
 void room_draw(const Room *r, vec3 off, float yaw, int pass, float cull_dist)
 {
@@ -348,24 +508,9 @@ void room_draw(const Room *r, vec3 off, float yaw, int pass, float cull_dist)
         else if (pass == 2 && any_cut) measure(r, g_room_overdraw == 2 ? PROG_ROOM_CUT : PROG_ROOM, vis, BATCH_CUTOUT, BATCH_CUTOUT, &m, &g_draw_stats.cut_frags);
     }
 #endif
-    if (pass == 0 && parts) {
-        unsigned k;
-        gfx_use(PROG_ROOM, &m);
-        attribs(&g_prog[PROG_ROOM], 1);
-        draw_set(r, PROG_ROOM, vis, BATCH_ALPHA | BATCH_CUTOUT | BATCH_PART_MASK, 0);
-        for (k = 1; k < 16; k++) {
-            mat4 mk;
-            if (!(part_bits & (1u << k))) continue;
-            mk = m4_mul(m, g_room_parts.xf[k]);
-            gfx_use(PROG_ROOM, &mk);
-            draw_set(r, PROG_ROOM, vis, BATCH_ALPHA | BATCH_CUTOUT | BATCH_PART_MASK, k << BATCH_PART_SHIFT);
-        }
-        attribs(&g_prog[PROG_ROOM], 0);
-    } else if (pass == 0) {
-        gfx_use(PROG_ROOM, &m);
-        attribs(&g_prog[PROG_ROOM], 1);
-        draw_set(r, PROG_ROOM, vis, BATCH_ALPHA | BATCH_CUTOUT, 0);
-        attribs(&g_prog[PROG_ROOM], 0);
+    if (pass == 0) {
+        draw_opaque(r, PROG_ROOM, vis, &m, parts, part_bits);
+        if (r->light_vbo) draw_opaque(r, PROG_ROOM_BUMP, vis, &m, parts, part_bits);
     } else if (pass == 2) {
         if (any_cut) {
             glDisable(GL_CULL_FACE);
