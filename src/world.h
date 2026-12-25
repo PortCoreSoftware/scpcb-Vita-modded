@@ -57,6 +57,7 @@ typedef struct {
     int ch;                      /* sound channel */
     float dist;
     int cell;
+    int one_leaf;
     int mtf_close_off;
     int nowaypoint;
     int hidden;
