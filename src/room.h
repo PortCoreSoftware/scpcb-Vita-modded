@@ -74,6 +74,8 @@ typedef struct {
     /* GPU side */
     GLuint vbo, ibo;
     const Tex **tex;
+    const Tex **bump;            /* per texture, NULL: no bump map (the .stx files in data/bmp) */
+    GLuint light_vbo;            /* per vertex tangent space light direction; 0: nothing in the room is bumped */
     Tex lm[ROOM_MAX_LM];
     unsigned char *lm_px[ROOM_MAX_LM];
     int lm_w[ROOM_MAX_LM], lm_h[ROOM_MAX_LM], lm_c[ROOM_MAX_LM];
