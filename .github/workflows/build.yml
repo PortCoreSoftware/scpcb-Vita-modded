@@ -1,4 +1,4 @@
-how do i use this name: Build VPK
+name: Build VPK
 
 on:
   workflow_dispatch:
