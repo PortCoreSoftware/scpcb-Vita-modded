@@ -8,11 +8,11 @@
 /* ---- shader programs ---- */
 /* PROG_MODEL / PROG_SKIN discard (cut-out textures); the _OPQ ones do not (PowerVR: a discarding shader costs
  * the hidden surface removal, so models whose textures have no alpha use those) */
-enum { PROG_ROOM, PROG_ROOM_CUT, PROG_MODEL, PROG_SKIN, PROG_SPRITE, PROG_MODEL_OPQ, PROG_SKIN_OPQ, PROG_COMPOSITE, PROG_COUNT };
+enum { PROG_ROOM, PROG_ROOM_CUT, PROG_MODEL, PROG_SKIN, PROG_SPRITE, PROG_MODEL_OPQ, PROG_SKIN_OPQ, PROG_COMPOSITE, PROG_ROOM_BUMP, PROG_COUNT };
 
 typedef struct {
     GLuint id;
-    GLint a_pos, a_col, a_uv0, a_uv1, a_nrm, a_bone, a_w;
+    GLint a_pos, a_col, a_uv0, a_uv1, a_nrm, a_bone, a_w, a_light;
     GLint u_c[4], u_fogp, u_fogk, u_fogc, u_scale, u_amb, u_tex0, u_tex1;
     GLint u_ld, u_lc, u_bones, u_color;
 } Program;
