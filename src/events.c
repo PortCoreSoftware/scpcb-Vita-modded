@@ -351,7 +351,7 @@ static void ev_alarm(Event *e)
     if (e->state == 0) {
         if (G.pl.room != e->room) return;
         if (d2 >= 0) world_door_set(G.w, d2, 1, 0);
-        if (G.set.difficulty == 0) player_msg("Press " BI_CIRCLE " to save.", 4);
+        if (G.set.difficulty == 0) player_msg("Press SELECT to save.", 4);
         else player_msg("Saving is only permitted on clickable monitors scattered throughout the facility.", 8);
         n173->idle = 0;
         if (d1 >= 0) { world_door_set(G.w, d1, 1, 0); G.w->doors[d1].openstate = 180.0f; }
