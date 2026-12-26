@@ -22,7 +22,7 @@ void player_msg(const char *text, float secs)
 
 static int g_dead, g_death_anim;
 static vec3 g_head;
-static float g_head_pitch, g_head_speed, g_death_pitch, g_death_yaw, g_head_yaw;
+static float g_head_pitch, g_head_speed, g_death_pitch, g_death_yaw, g_head_yaw, g_death_roll;
 static float g_look_x, g_look_y;
 
 void player_camera(vec3 *eye, float *pitch, float *yaw, float *roll);
@@ -30,6 +30,14 @@ void player_camera(vec3 *eye, float *pitch, float *yaw, float *roll);
 static float ease(float target, float current, float smooth)
 {
     return current + (target - current) * minf(G.fps_factor / smooth, 1.0f);
+}
+
+static int in_pocket_deep(void)
+{
+    float y;
+    if (!G.w || G.pl.room < 0 || strcmp(world_room_name(G.w, G.pl.room), "pocketdimension")) return 0;
+    y = G.pl.pos.y - G.w->rooms[G.pl.room].off.y;
+    return y < 2000.0f * RS || y > 2608.0f * RS;
 }
 
 static void death_camera(float f)
@@ -46,6 +54,7 @@ static void death_camera(float f)
         g_death_pitch = pitch;
         g_death_yaw = yaw;
         g_head_yaw = yaw;
+        g_death_roll = 0;
         g_dead = 1;
     }
     if (!G.in_menu) {
@@ -61,6 +70,7 @@ static void death_camera(float f)
     } else {
         g_head_pitch = ease(90.0f * side, g_head_pitch, 20.0f);
         g_death_pitch = ease(g_head_pitch + 40.0f * side, g_death_pitch, 40.0f);
+        g_death_roll = ease(30.0f * side, g_death_roll, 40.0f);
         g_head_speed -= 0.002f * f;
     }
 }
@@ -309,7 +319,8 @@ void player_update(void)
         death_camera(f);
         return;
     }
-    g_dead = 0;
+    if (p->fall_timer < 0) death_camera(f);
+    else g_dead = 0;
     if (!p->playable || G.in_menu || G.is_zombie) { mx = my = 0; }
     if (G.is_zombie) p->crouch = 0;
     if (p->superman && !G.in_menu) {
@@ -349,6 +360,7 @@ void player_update(void)
     else p->crouch_state = curve_value((float)p->crouch, p->crouch_state, 10.0f);
     if ((in->pressed & (BTN_SQUARE | BTN_DOWN)) && p->playable && !G.in_menu && !G.is_zombie) p->crouch = !p->crouch;
 
+    if (in_pocket_deep()) p->stamina = 0;
     if (!p->noclip) {
         if ((fabsf(mx) > 0.05f || fabsf(my) > 0.05f) || p->force_move > 0) {
             if (!p->crouch && sprinting && p->stamina > 0.0f) {
@@ -356,7 +368,7 @@ void player_update(void)
                 p->stamina -= f * 0.4f * p->stamina_effect;
                 if (p->stamina <= 0) p->stamina = -20.0f;
             }
-            if (G.selected_item >= 0 && 0) sprint = 0;
+            if (in_pocket_deep()) sprint = 0.015f / 0.018f;
             {
                 float prev = fmodf(p->shake, 360.0f);
                 if (!p->unable_to_move) p->shake = fmodf(p->shake + f * minf(sprint, 1.5f) * 7.0f, 720.0f);
@@ -573,7 +585,7 @@ void player_camera(vec3 *eye, float *pitch, float *yaw, float *roll)
     Player *p = &G.pl;
     float up = (sinf(p->shake * DEG2RAD) / (20.0f + p->crouch_state * 20.0f)) * 0.6f;
     if (G.cam_ovr) { *eye = G.cam_eye; *pitch = G.cam_pitch; *yaw = G.cam_yaw; *roll = G.cam_roll; return; }
-    if (g_dead && p->kill_timer < 0) { *eye = g_head; *pitch = g_death_pitch; *yaw = g_death_yaw; *roll = 0; return; }
+    if (g_dead && (p->kill_timer < 0 || p->fall_timer < 0)) { *eye = g_head; *pitch = g_death_pitch; *yaw = g_death_yaw; *roll = g_death_roll; return; }
     float r = maxf(minf(sinf(p->shake / 2.0f * DEG2RAD) * 2.5f * minf(p->injuries + 0.25f, 3.0f), 8.0f), -8.0f);
     float shake = p->camera_shake;
     *eye = v3add(p->pos, v3(0, up + player_eye_height(), 0));
@@ -581,4 +593,5 @@ void player_camera(vec3 *eye, float *pitch, float *yaw, float *roll)
     if (*pitch > 180.0f) *pitch -= 360.0f;
     *yaw = wrap_angle(p->yaw + (shake > 0 ? Rnd(-shake, shake) : 0.0f));
     *roll = r * 0.5f + p->roll;
+    if (in_pocket_deep()) *roll += sinf((float)G.time * 1000.0f / 150.0f * DEG2RAD) * 30.0f;
 }
