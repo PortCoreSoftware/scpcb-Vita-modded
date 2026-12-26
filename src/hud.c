@@ -147,11 +147,11 @@ void hud_draw(float fps)
     }
     ui_begin();
     if (G.set.hud && p->kill_timer >= 0 && !endings_active()) {
-        float x = 56.0f, y = 544.0f - 108.0f;
+        float x = 56.0f, y = 544.0f - 68.0f;
         const Tex *si = p->crouch ? sneak_icon : sprint_icon;
 
-        if (p->eye_irritation > 0) ui_rect(x - 42.0f, y - 10.0f, 36.0f, 36.0f, col4(200, 0, 0, 255));
         ui_transform(1.35f, 0, 544.0f * -0.35f);      /* (anchored bottom left) */
+        if (p->eye_irritation > 0) ui_rect(x - 42.0f, y - 10.0f, 36.0f, 36.0f, col4(200, 0, 0, 255));
         meter(x, y, p->blink_timer / p->blink_freq, blink_icon, blink_seg, COL_WHITE);
         meter(x, y + 34.0f, p->stamina / 100.0f, si ? si : NULL, stam_seg, COL_WHITE);
         ui_transform(1.0f, 0, 0);
