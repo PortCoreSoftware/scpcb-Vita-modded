@@ -4043,11 +4043,12 @@ static void ev_914(Event *e)
     if (!g_914key) { g_914key = model_get("914key"); g_914knob = model_get("914knob"); }
     for (di = 0; di < G.w->ndoors; di++) {
         WDoor *d = &G.w->doors[di];
-        if (d->room == e->room && d->dir != DOOR_914 && d->open && G.pl.room == e->room) achv_give(ACHV_914);   /* (RoomDoors[2]) */
+        if (d->room == e->room && d->dir != DOOR_914 && d->open && G.pl.room == e->room) { achv_give(ACHV_914); e->npc[5] = 1; }   /* (RoomDoors[2]) */
         if (d->room != e->room || d->dir != DOOR_914) continue;
         if (v3dist_xz(d->pos, intake) < v3dist_xz(d->pos, output)) in = d;
         else out = d;
     }
+    if (e->npc[5] == 1 && G.pl.room == e->room) g_music_want = "914";   /* (ShouldPlay = 22; npc[5]: opened) */
     if (e->state3 == 0) { e->state2 = 2; setting = 2; e->state3 = 1; }
 #ifndef __vita__
     {
@@ -5598,7 +5599,7 @@ static void ev_room1123(Event *e)
     float before = e->state2;
     int di;
     if (G.pl.room != e->room && e->state < 2) return;
-    G.no_save = e->state > 0 && e->state < 7;
+    if (G.pl.room == e->room && e->state > 0 && e->state < 7) G.no_save = 1;
     if (e->state == 1) {
         vec3 o6 = rp(e, -76, 620, 744);
         g_1123_prev[0] = p->injuries;
@@ -7125,7 +7126,8 @@ void events_update(void)
             if (!g_music_want[0]) { if (music_current()[0]) music_stop(); }
             else if (strcmp(music_current(), rel)) music_play(g_music_want, 0.5f);
             g_zone_music = -1;
-        } else if (z >= 1 && z <= 3 && z != g_zone_music && !(event_find("alarm") >= 0 && g_events[event_find("alarm")].state2 == 0)) {
+        } else if (z >= 1 && z <= 3 && z != g_zone_music && !(event_find("alarm") >= 0 && g_events[event_find("alarm")].state2 == 0 &&
+                                                     g_events[event_find("alarm")].room == G.pl.room)) {
             music_play(zmusic[z], 0.5f);
             g_zone_music = z;
         }
@@ -7285,6 +7287,15 @@ void events_load(Buf *b)
         e->active = rd_i32(b);
         for (k = 0; k < 6; k++) e->npc[k] = rd_i32(b);
         g_nevents = i + 1;
+    }
+    /* a save made in the middle of the start room's scene: the NPCs' paths and motion are not saved, so they
+     * stood there for good. Start the scene again from its beginning. */
+    i = event_find("alarm");
+    if (i >= 0 && g_events[i].active && g_events[i].state > 0 && g_events[i].state2 == 0) {
+        Event *e = &g_events[i];
+        for (k = 1; k <= 5; k++)
+            if (e->npc[k] >= 0) { npc_remove(e->npc[k]); e->npc[k] = -1; }
+        e->state = e->state3 = e->timer = 0;
     }
 }
 
