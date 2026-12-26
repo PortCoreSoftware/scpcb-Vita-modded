@@ -561,7 +561,11 @@ static void drop(int idx)
     it->pos = v3add(G.pl.pos, v3(fwd.x * 0.2f, 0.25f, fwd.z * 0.2f));
     it->drop_speed = -0.001f;
     it->yaw = G.pl.yaw;
-    snd_play(snd_get("Interact/PickItem0"), 0.8f, 0, 0);
+    if (g_itpl[it->tmpl].sound != 66) {          /* DropItem: the item's own PickSFX */
+        char rel[32];
+        snprintf(rel, sizeof(rel), "Interact/PickItem%d", clampi(g_itpl[it->tmpl].sound, 0, 3));
+        snd_play(snd_get(rel), 0.8f, 0, 0);
+    }
 }
 
 static int wear_toggle(int *flag, int value, const char *on, const char *off)
@@ -1001,6 +1005,7 @@ static void other_update(void)
         snprintf(rel, sizeof(rel), "Interact/PickItem%d", clampi(g_itpl[g_items[idx].tmpl].sound, 0, 3));
         snd_play(snd_get(rel), 1.0f, 0, 0);
         g_other = -1;
+        G.in.pressed &= ~(unsigned)(BTN_CROSS | BTN_TRIANGLE);
         use_item(idx);
     } else if ((in->pressed & BTN_SQUARE) && idx >= 0) {
         take_out(idx);
@@ -1031,7 +1036,6 @@ static void other_draw(void)
         other_slot_xy(g_other_sel, n, &x, &y);
         text_draw(FONT_SMALL, x + 32.0f, y + 70.0f, item_name(&g_items[idx]), COL_WHITE, 1);
     }
-    if (plat_is_pstv())
     text_draw(FONT_SMALL, 480, 500, g_other_move >= 0 ? BI_CROSS " / " BI_TRIANGLE " place   " BI_CIRCLE " cancel" : BI_CROSS " use / read   " BI_TRIANGLE " move   " BI_SQUARE " drop   " BI_CIRCLE " close",
               col4(200, 200, 200, 255), 1);
 }
@@ -1040,12 +1044,33 @@ static void use_from_inventory(int idx)
 {
     const char *t = g_itpl[g_items[idx].tmpl].temp;
     int snd = g_itpl[g_items[idx].tmpl].sound;
+    if (G.wearing_hazmat && strncmp(t, "hazmatsuit", 10)) {
+        player_msg("You cannot use any items while wearing a hazmat suit.", 5);
+        return;
+    }
+    /* Main.bb: using an item always closes the inventory; the press must not also act on the world */
+    g_inv_open = 0;
+    g_inv_move = -1;
+    G.in.pressed &= ~(unsigned)(BTN_CROSS | BTN_TRIANGLE | BTN_SQUARE);
     if (snd != 66 && strcmp(t, "scp1499") && strcmp(t, "super1499") && !(G.wearing_hazmat && strncmp(t, "hazmatsuit", 10))) {
         char rel[32];
         snprintf(rel, sizeof(rel), "Interact/PickItem%d", clampi(snd, 0, 3));
         snd_play(snd_get(rel), 1.0f, 0, 0);
     }
     use_item(idx);
+}
+
+/* dropping from the inventory: worn clothing is taken off by using it first; dropping closes the inventory */
+static void inv_drop(int idx)
+{
+    const char *t = g_itpl[g_items[idx].tmpl].temp;
+    if (g_items[idx].state2 > 0 && (strstr(t, "vest") || strstr(t, "hazmat") || strstr(t, "1499"))) {
+        player_msg("Press " BI_CROSS " on this item to take it off.", 5);
+        return;
+    }
+    drop(idx);
+    g_inv_open = 0;
+    g_inv_move = -1;
 }
 
 static int g_drag = -1, g_drag_moved, g_tap_slot = -1;
@@ -1110,15 +1135,7 @@ static void inventory_touch(void)
             if (g_inv[b] >= 0) combine(idx, g_inv[b]);
             else { g_inv[b] = idx; g_inv[a] = -1; }
         } else if (g_drag_x < 200 || g_drag_x > 760 || g_drag_y < 160 || g_drag_y > 450) {
-            const Item *it = &g_items[idx];
-            const char *t = g_itpl[it->tmpl].temp;
-
-            if (it->state2 > 0 && (strstr(t, "vest") || strstr(t, "hazmat") || strstr(t, "1499"))) {
-                player_msg("Double click on this item to take it off.", 5);
-                return;
-            }
-            drop(idx);
-            g_inv_open = 0;
+            inv_drop(idx);
         }
     }
 }
@@ -1214,7 +1231,13 @@ void inventory_update(void)
     }
     if (!g_inv_open) {
         g_drag = -1;
-        if ((in->pressed & BTN_TRIANGLE) && p->kill_timer >= 0 && p->playable && !G.is_zombie) { g_inv_open = 1; g_inv_move = -1; }
+        if ((in->pressed & BTN_TRIANGLE) && p->kill_timer >= 0 && p->playable && !G.is_zombie) {
+            g_inv_open = 1;
+            g_inv_move = -1;
+            G.selected_item = -1;
+            g_nav_on = -1;
+            if (g_radio_on >= 0) { g_radio_on = -1; radio_silence(); g_radio_sound = 0; }
+        }
         else if (in->pressed & BTN_CIRCLE) {
             if (G.selected_item >= 0) G.selected_item = -1;
             else if (g_radio_on >= 0) { g_radio_on = -1; radio_silence(); }
@@ -1274,7 +1297,7 @@ void inventory_update(void)
             g_inv_move = -1;
         }
     }
-    if ((in->pressed & BTN_SQUARE) && g_inv[g_inv_sel] >= 0) drop(g_inv[g_inv_sel]);
+    if ((in->pressed & BTN_SQUARE) && g_inv[g_inv_sel] >= 0) inv_drop(g_inv[g_inv_sel]);
     if (in->pressed & BTN_CIRCLE) { g_inv_open = 0; g_inv_move = -1; }
     if (!g_inv_open) G.in_menu = 0;
 }
@@ -1311,7 +1334,6 @@ void inventory_draw(void)
             text_draw(FONT_SMALL, 480, 160, buf, col4(200, 200, 200, 255), 1);
         }
     }
-    if (plat_is_pstv())
     text_draw(FONT_SMALL, 480, 470, g_inv_move >= 0 ? BI_CROSS " / " BI_TRIANGLE " place or combine   " BI_CIRCLE " cancel" : BI_CROSS " use / read   " BI_TRIANGLE " move / combine   " BI_SQUARE " drop   " BI_CIRCLE " close",
               col4(200, 200, 200, 255), 1);
 }
