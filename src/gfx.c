@@ -992,8 +992,14 @@ static void qv(QVert *v, float x, float y, float z, float u, float t, Col c)
     v->c[3] = c.a;
 }
 
+static float g_us = 1.0f, g_uox, g_uoy;
+
+void ui_transform(float s, float ox, float oy) { g_us = s; g_uox = ox; g_uoy = oy; }
+void ui_to_local(float *x, float *y) { *x = (*x - g_uox) / g_us; *y = (*y - g_uoy) / g_us; }
+
 void ui_begin(void)
 {
+    ui_transform(1.0f, 0, 0);
     const Program *p = &g_prog[PROG_SPRITE];
     mat4 o = m4_ortho(0, 960, 544, 0, -1, 1);
     int i;
@@ -1014,6 +1020,7 @@ void ui_begin(void)
 void ui_end(void)
 {
     ui_flush();
+    ui_transform(1.0f, 0, 0);
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
 }
@@ -1043,6 +1050,10 @@ void ui_image_uv(const Tex *t, float x, float y, float w, float h, float u0, flo
      * whole screen of blending on the Vita, 2 ms or so) */
     if (c.a == 0 && g_qmode < 2) return;
     q = q_add(t ? t->id : tex_white()->id);
+    x = g_uox + x * g_us;
+    y = g_uoy + y * g_us;
+    w *= g_us;
+    h *= g_us;
     qv(&q[0], x, y, 0, u0, v0, c);
     qv(&q[1], x + w, y, 0, u1, v0, c);
     qv(&q[2], x + w, y + h, 0, u1, v1, c);
@@ -1108,6 +1119,10 @@ void ui_image_rot(const Tex *t, float cx, float cy, float w, float h, float deg,
 {
     QVert *q = q_add(t ? t->id : tex_white()->id);
     float cs = cosf(deg * DEG2RAD), sn = sinf(deg * DEG2RAD);
+    cx = g_uox + cx * g_us;
+    cy = g_uoy + cy * g_us;
+    w *= g_us;
+    h *= g_us;
     static const float k[4][2] = { { -0.5f, -0.5f }, { 0.5f, -0.5f }, { 0.5f, 0.5f }, { -0.5f, 0.5f } };
     static const float uv[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
     int i;
@@ -1184,7 +1199,7 @@ static int font_make(Font *f, const char *file, float px, int aw, int ah)
     if (!ttf) { plat_log("font %s missing", file); return -1; }
     alpha = (unsigned char *)calloc((size_t)aw * (size_t)ah, 1);
     stbtt_PackBegin(&pc, alpha, aw, ah, 0, 1, NULL);
-    stbtt_PackSetOversampling(&pc, 1, 1);
+    stbtt_PackSetOversampling(&pc, aw >= 512 && px < 30.0f ? 2 : 1, aw >= 512 && px < 30.0f ? 2 : 1);
     stbtt_PackFontRange(&pc, ttf, 0, px, 32, 96, f->ch);
     stbtt_PackEnd(&pc);
     stbtt_InitFont(&info, ttf, 0);
@@ -1210,12 +1225,13 @@ static int font_make(Font *f, const char *file, float px, int aw, int ah)
 int font_init(void)
 {
     static const struct { const char *file; float px; int aw, ah; } spec[FONT_COUNT] = {
-        [FONT_SMALL] = {"gfx/font/cour.ttf", 16.0f, 256, 256},
-        [FONT_MED] = {"gfx/font/courbd.ttf", 21.0f, 512, 256},
+        [FONT_SMALL] = {"gfx/font/cour.ttf", 17.0f, 512, 512},
+        [FONT_MED] = {"gfx/font/courbd.ttf", 21.0f, 512, 512},
         [FONT_BIG] = {"gfx/font/courbd.ttf", 40.0f, 512, 512},
         [FONT_DIGI] = {"gfx/font/digi.ttf", 30.0f, 512, 256},
-        [FONT_MSG] = {"gfx/font/cour.ttf", 13.0f, 256, 256},
-        [FONT_MENU] = {"gfx/font/courbd.ttf", 26.0f, 512, 256},
+        [FONT_MSG] = {"gfx/font/cour.ttf", 14.0f, 512, 512},
+        [FONT_MENU] = {"gfx/font/courbd.ttf", 26.0f, 512, 512},
+        [FONT_TINY] = {"gfx/font/cour.ttf", 11.0f, 512, 256},
         [FONT_JOURNAL] = {"gfx/Journal.ttf", 36.0f, 512, 512},
     };
     char path[600];
