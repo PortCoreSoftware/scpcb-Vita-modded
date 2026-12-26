@@ -711,7 +711,9 @@ static void update_939(Npc *n)
     /* (dormant, 66, out of room3storage; its event wakes them when the player comes down) */
     if (G.pl.room < 0 || strcmp(world_room_name(G.w, G.pl.room), "room3storage")) n->state = 66;
     (void)room;
+    n->hidden = n->state >= 66;
     if (n->state >= 66) return;
+    if (n->timer2 <= 0) n->timer2 = n->state2 <= 7.0f ? 7.0f : (n->state2 <= 12.0f ? 12.0f : 16.0f);
     switch ((int)n->state) {
     case 0:
         npc_animate(n, 290, 405, 0.1f, 1);
@@ -1859,6 +1861,55 @@ void npcs_update(void)
     }
 }
 
+static void axis_rot(vec3 a, float ang, float *m)
+{
+    float c = cosf(ang), s = sinf(ang), t = 1.0f - c;
+    m[0] = t * a.x * a.x + c;       m[1] = t * a.x * a.y - s * a.z; m[2] = t * a.x * a.z + s * a.y;
+    m[3] = t * a.x * a.y + s * a.z; m[4] = t * a.y * a.y + c;       m[5] = t * a.y * a.z - s * a.x;
+    m[6] = t * a.x * a.z - s * a.y; m[7] = t * a.y * a.z + s * a.x; m[8] = t * a.z * a.z + c;
+}
+
+static vec3 to_model(const mat4 *xf, vec3 d)
+{
+    vec3 r = v3(xf->m[0] * d.x + xf->m[1] * d.y + xf->m[2] * d.z,
+                xf->m[4] * d.x + xf->m[5] * d.y + xf->m[6] * d.z,
+                xf->m[8] * d.x + xf->m[9] * d.y + xf->m[10] * d.z);
+    float len = v3len(r);
+    return len > 0.0001f ? v3scale(r, 1.0f / len) : v3(0, 0, 1);
+}
+
+static void guard_neck(const Npc *n, int idx, const AnimModel *am, const mat4 *xf)
+{
+    static float turn[MAX_NPCS], tilt[MAX_NPCS], rot[9];
+    const vec3 bind = v3(0.0f, 7.89082f, -0.15289f);
+    float yaw_goal = 0, pitch_goal = 0, k = minf(G.fps_factor / 10.0f, 1.0f), y[9], p[9], c, s;
+    vec3 at = anim_bone_point(am, n->frame, 30, bind), to, f, t, axis;
+    int i, j;
+    at = v3(xf->m[0] * at.x + xf->m[4] * at.y + xf->m[8] * at.z + xf->m[12],
+            xf->m[1] * at.x + xf->m[5] * at.y + xf->m[9] * at.z + xf->m[13],
+            xf->m[2] * at.x + xf->m[6] * at.y + xf->m[10] * at.z + xf->m[14]);
+    to = v3sub(g_cam.eye, at);
+    f = to_model(xf, v3(-sinf(n->yaw * DEG2RAD), 0, cosf(n->yaw * DEG2RAD)));
+    if (v3len(to) < 4.0f) {
+        t = to_model(xf, to);
+        yaw_goal = atan2f(f.z * t.x - f.x * t.z, f.x * t.x + f.z * t.z);
+        pitch_goal = asinf(clampf(t.y, -1.0f, 1.0f));
+        yaw_goal = clampf(yaw_goal, -60.0f * DEG2RAD, 60.0f * DEG2RAD);
+        pitch_goal = clampf(pitch_goal, -60.0f * DEG2RAD, 60.0f * DEG2RAD);
+    }
+    turn[idx] += (yaw_goal - turn[idx]) * k;
+    tilt[idx] += (pitch_goal - tilt[idx]) * k;
+    c = cosf(turn[idx]);
+    s = sinf(turn[idx]);
+    axis = v3(-(f.z * c - f.x * s), 0, f.x * c + f.z * s);
+    axis_rot(v3(0, 1, 0), turn[idx], y);
+    axis_rot(axis, tilt[idx], p);
+    for (i = 0; i < 3; i++)
+        for (j = 0; j < 3; j++)
+            rot[i * 3 + j] = p[i * 3] * y[j] + p[i * 3 + 1] * y[3 + j] + p[i * 3 + 2] * y[6 + j];
+    anim_set_neck(rot, bind);
+}
+
 void npcs_draw(void)
 {
     int i, full1499 = 0;
@@ -1916,7 +1967,9 @@ void npcs_draw(void)
                 else if ((d > 2.5f || full1499 >= 2) && lod[0]) am = lod[0];
                 else full1499++;
             }
+            if (n->type == NPC_GUARD && !n->is_dead) guard_neck(n, i, am, &xf);
             anim_draw_tex(am, n->frame, &xf, &l, t);
+            anim_set_neck(NULL, v3(0, 0, 0));
             if (n->type == NPC_5131) {
                 /* obj2 (EntityAlpha 0.6): jittering about by PrevX / PrevZ, its own bob */
                 float k = Rnd(-1.0f, 1.0f), ms = (float)fmod(G.time * 1000.0, 2880.0);
