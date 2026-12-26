@@ -161,7 +161,7 @@ void loading_draw(int percent)
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     static int top;
-    if (percent <= 5) top = 0;
+    if (percent <= 5) { top = 0; snd_get("Horror/Horror8"); }
     if (percent < top) percent = top;
     top = percent;
     ui_begin();
@@ -181,10 +181,11 @@ void loading_draw(int percent)
         y = l->align_y == 0 ? 0 : (l->align_y == 2 ? 544 - h : (544 - h) / 2);
         ui_image(img, x, y, w, h, COL_WHITE);
         text_centred(FONT_MENU, 480, 352 - text_height(FONT_MENU) * 0.5f, 900, l->title);
+        if (l->ntext) g_ls_text = clampi(percent * l->ntext / 101, 0, l->ntext - 1);
         if (l->ntext) text_centred(FONT_MSG, 480, 392, 400, l->text[g_ls_text]);
     }
     ui_frame(330, 202, 304, 20, 1, COL_WHITE);
-    for (i = 0; i < (int)(298.0f * (float)percent / 100.0f / 10.0f); i++) ui_image(seg, 333 + 10.0f * (float)i, 205, 8, 14, COL_WHITE);
+    for (i = 0; i < 30 * percent / 100; i++) ui_image(seg, 333 + 10.0f * (float)i, 205, 8, 14, COL_WHITE);
     snprintf(buf, sizeof(buf), "LOADING - %d %%", percent);
     text_centred(FONT_MSG, 480, 172 - 7, 400, buf);
     if (percent >= 100) text_centred(FONT_MSG, 480, 500, 600, "PRESS ANY KEY TO CONTINUE");
@@ -652,7 +653,7 @@ static int dead_screen(void)
     char buf[160];
     float fade;
     g_dead_t += G.dt;
-    ui_rect(0, 0, 960, 544, col4(0, 0, 0, 230));          /* (as dark as the fall ended) */
+    ui_rect(0, 0, 960, 544, col4(0, 0, 0, 255));
     frame(60, 24, 840, 496);
     text_draw(FONT_BIG, 480, 44, "YOU DIED", COL_WHITE, 1);
     snprintf(buf, sizeof(buf), "Difficulty: %s    Map seed: %s", g_diff_names[clampi(G.set.difficulty, 0, 2)], G.seed);
