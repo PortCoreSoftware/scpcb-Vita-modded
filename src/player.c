@@ -93,6 +93,7 @@ void player_init(vec3 pos, float yaw)
     float keep_gm = (float)p->godmode;
     memset(p, 0, sizeof(*p));
     p->godmode = (int)keep_gm;
+    g_dead = 0;
     p->pos = pos;
     p->yaw = yaw;
     p->stamina = 100.0f;
@@ -303,7 +304,8 @@ void player_update(void)
     vec3 vel;
 
     if (p->kill_timer < 0) {
-        p->kill_timer -= f;
+        p->blur_timer = fabsf(p->kill_timer * 5.0f);   /* (BlurTimer = Abs(KillTimer*5)) */
+        p->kill_timer -= f * 0.8f;
         death_camera(f);
         return;
     }
