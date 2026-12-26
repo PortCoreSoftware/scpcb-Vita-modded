@@ -61,7 +61,7 @@ static void meter(float x, float y, float frac, const Tex *icon, const Tex *seg,
 static void hud_view_overlays(void)
 {
     Player *p = &G.pl;
-    if (p->kill_timer < -200.0f) return;
+    if (p->kill_timer < -360.0f) return;
     if (p->infect > 0) {
         float ms = (float)fmod(G.time * 1000.0, 720000.0);
         float a = p->infect < 93.0f ? minf(((p->infect * 0.2f) * (p->infect * 0.2f)) / 1000.0f, 0.5f) * (sinf(ms / 8.0f * DEG2RAD) + 2.0f)
@@ -86,7 +86,7 @@ int hud_dark_foldable(void)
 #ifndef __vita__
     if (getenv("SCP_NOCOMPOSITE")) return 0;
 #endif
-    return !G.wearing_nvg && !(G.pl.infect > 0 && G.pl.kill_timer >= -200.0f);
+    return !G.wearing_nvg && !(G.pl.infect > 0 && G.pl.kill_timer >= -360.0f);
 }
 void hud_dark_fold(void) { g_dark_folded = 1; }
 
@@ -108,6 +108,32 @@ void hud_view_dark(void)
     hud_blink_overlay();
 }
 
+/* a message centred at y 422, long ones wrapped upwards so they stay on the screen */
+static void message(const char *s, int a)
+{
+    char line[8][128];
+    int n = 0, i;
+    while (*s && n < 8) {
+        int k = 0, sp = 0;
+        while (s[k] && k < 127) {
+            line[n][k] = s[k];
+            line[n][k + 1] = 0;
+            if (text_width(FONT_MSG, line[n]) > 560.0f && sp) { k = sp; break; }
+            if (s[k] == ' ') sp = k;
+            k++;
+        }
+        line[n][k] = 0;
+        s += k;
+        while (*s == ' ') s++;
+        n++;
+    }
+    for (i = 0; i < n; i++) {
+        float y = 422.0f - (float)(n - 1 - i) * (text_height(FONT_MSG) + 2.0f);
+        text_draw(FONT_MSG, 481, y + 1, line[i], col4(0, 0, 0, a), 1);
+        text_draw(FONT_MSG, 480, y, line[i], col4(255, 255, 255, a), 1);
+    }
+}
+
 void hud_draw(float fps)
 {
     Player *p = &G.pl;
@@ -125,22 +151,27 @@ void hud_draw(float fps)
         const Tex *si = p->crouch ? sneak_icon : sprint_icon;
 
         if (p->eye_irritation > 0) ui_rect(x - 42.0f, y - 10.0f, 36.0f, 36.0f, col4(200, 0, 0, 255));
+        ui_transform(1.35f, 0, 544.0f * -0.35f);      /* (anchored bottom left) */
         meter(x, y, p->blink_timer / p->blink_freq, blink_icon, blink_seg, COL_WHITE);
         meter(x, y + 34.0f, p->stamina / 100.0f, si ? si : NULL, stam_seg, COL_WHITE);
+        ui_transform(1.0f, 0, 0);
     }
     if (g_hand && p->kill_timer >= 0 && !endings_active() && !inventory_open()) draw_hand();
     g_hand = 0;
     if (g_prompt[0] && p->kill_timer >= 0 && !endings_active()) {
         /* prompts arrive as "X  verb ..."; only the button and "To interact" are shown, under the meters */
         const char *tip = !strncmp(g_prompt, "hold X", 6) ? "Hold " BI_CROSS " to interact" : BI_CROSS " To interact";
+        ui_transform(1.35f, 960.0f * -0.35f, 544.0f * -0.35f);
         text_draw(FONT_SMALL, 943, 513, tip, col4(0, 0, 0, 220), 2);
         text_draw(FONT_SMALL, 942, 512, tip, COL_WHITE, 2);
+        ui_transform(1.0f, 0, 0);
     }
     g_prompt[0] = 0;
     if (p->msg_timer > 0 && p->msg[0] && !endings_active()) {
         float a = minf(p->msg_timer / 2.0f, 255.0f);
-        text_draw(FONT_MSG, 481, 423, p->msg, col4(0, 0, 0, (int)a), 1);
-        text_draw(FONT_MSG, 480, 422, p->msg, col4(255, 255, 255, (int)a), 1);
+        ui_transform(1.5f, 480.0f * -0.5f, 422.0f * -0.5f);
+        message(p->msg, (int)a);
+        ui_transform(1.0f, 0, 0);
     }
     if (G.set.show_fps || G.bench) {
         char buf[64];
