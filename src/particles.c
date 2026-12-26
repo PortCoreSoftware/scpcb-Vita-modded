@@ -217,8 +217,7 @@ static const Tex *ptex(int image)
     static const char *const k_names[9] = { "gfx/smoke.png", "gfx/flash.jpg", "gfx/dust.jpg", "gfx/dust.jpg", "gfx/sun.jpg",
                                             "gfx/bloodsprite.png", "gfx/smoke2.png", "gfx/spark.jpg", "gfx/particle.png" };
     if (image < 0 || image > 8) return NULL;
-    /* smoke.png is black with an alpha channel; the game's steam and gas look pale grey */
-    if (!tried[image]) { tried[image] = 1; t[image] = img_get(k_names[image], TEXF_CLAMP | (image == PT_SMOKE ? TEXF_WHITE : 0)); }
+    if (!tried[image]) { tried[image] = 1; t[image] = img_get(k_names[image], TEXF_CLAMP); }
     return t[image];
 }
 
