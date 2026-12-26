@@ -224,6 +224,27 @@ static void add_room_doors(World *w)
     plat_log("world: %d doors inside rooms", added);
 }
 
+/* FillRoom "914": the front door's outer button is moved beside the gate (MapSystem.bb: PositionEntity
+ * buttons[0], x - 496, 0.7, z - 272; turned 90) */
+static void fix_914_button(World *w)
+{
+    int i, k;
+    for (i = 0; i < w->nrooms; i++) {
+        vec3 door;
+        if (strcmp(world_room_name(w, i), "914")) continue;
+        door = world_room_point(w, i, 0, 0, -368.0f * (8.0f / 2048.0f));
+        for (k = 0; k < w->ndoors; k++) {
+            WDoor *d = &w->doors[k];
+            vec3 b;
+            if (d->dir == DOOR_914 || fabsf(d->pos.x - door.x) > 0.5f || fabsf(d->pos.z - door.z) > 0.5f) continue;
+            b = world_room_point(w, i, -496.0f * (8.0f / 2048.0f), 0.7f, -272.0f * (8.0f / 2048.0f));
+            d->btn[0] = b;
+            d->btn_yaw[0] = wrap_angle(90.0f + w->rooms[i].yaw);
+            d->has_btn[0] = 1;
+        }
+    }
+}
+
 static void load_step_sounds(World *w)
 {
     char path[600];
@@ -282,6 +303,7 @@ World *world_create(const char *seed, int intro, int map_size)
         w->doors[d].autoclose = md->autoclose;
     }
     add_room_doors(w);
+    fix_914_button(w);
     load_step_sounds(w);
     w->load_dist = 14.0f;
     w->keep_dist = 24.0f;
@@ -688,11 +710,15 @@ int world_door_button(World *w, vec3 eye, vec3 fwd, float maxd, int *which)
             to = v3sub(d->btn[b], eye);
             dist = v3len(to);
             flat = sqrtf(to.x * to.x + to.z * to.z);
-            if (dist > maxd || flat > 0.7f || dist < 0.01f) continue;
+            if (dist > maxd + 0.1f || flat > 0.8f || dist < 0.01f) continue;
             dir = v3scale(to, 1.0f / dist);
             score = flat + (v3dot(dir, fwd) < 0.82f ? 10.0f : 0.0f);
             if (score >= bests) continue;
-            if (!world_visible(w, eye, v3sub(d->btn[b], v3scale(dir, 0.06f)))) continue;
+            /* a button set a little into a wall or a door frame: look at points further out from it too */
+            if (!world_visible(w, eye, v3sub(d->btn[b], v3scale(dir, 0.06f))) &&
+                !world_visible(w, eye, v3sub(d->btn[b], v3scale(dir, 0.12f))) &&
+                !world_visible(w, eye, v3sub(d->btn[b], v3scale(dir, 0.18f))))
+                continue;
             best = i;
             bests = score;
             if (which) *which = b;
