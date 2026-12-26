@@ -542,6 +542,29 @@ vec3 anim_bone_point(const AnimModel *m, float frame, int bone, vec3 p)
               r[8] * p.x + r[9] * p.y + r[10] * p.z + r[11]);
 }
 
+static const float *g_neck_rot;
+static vec3 g_neck_bind;
+
+void anim_set_neck(const float *rot, vec3 bind)
+{
+    g_neck_rot = rot;
+    g_neck_bind = bind;
+}
+
+static void neck_turn(float *rows, vec3 c)
+{
+    const float *R = g_neck_rot;
+    float in[12], cv[3];
+    int i, j;
+    cv[0] = c.x; cv[1] = c.y; cv[2] = c.z;
+    memcpy(in, rows, sizeof(in));
+    for (i = 0; i < 3; i++) {
+        for (j = 0; j < 3; j++)
+            rows[i * 4 + j] = R[i * 3] * in[j] + R[i * 3 + 1] * in[4 + j] + R[i * 3 + 2] * in[8 + j];
+        rows[i * 4 + 3] = cv[i] + R[i * 3] * (in[3] - cv[0]) + R[i * 3 + 1] * (in[7] - cv[1]) + R[i * 3 + 2] * (in[11] - cv[2]);
+    }
+}
+
 void anim_draw_tex(const AnimModel *m, float frame, const mat4 *xf, const ModelLight *l, const Tex *override)
 {
     static float pal[SKIN_MAX * 16];       /* (4 rows a bone, the 4th unused: see SKIN_MAX) */
@@ -586,7 +609,11 @@ void anim_draw_tex(const AnimModel *m, float frame, const mat4 *xf, const ModelL
         for (j = 0; j < b->nb && j < SKIN_MAX; j++) {
             int bone = b->bones[j];
             if (bone < 256 && bone < (int)m->nbones) {
-                if (!have[bone]) { bone_rows(m, f0, f1, k, bone, &cache[bone * 12]); have[bone] = 1; }
+                if (!have[bone]) {
+                    bone_rows(m, f0, f1, k, bone, &cache[bone * 12]);
+                    if (g_neck_rot && bone >= 30 && bone <= 32) neck_turn(&cache[bone * 12], anim_bone_point(m, frame, 30, g_neck_bind));
+                    have[bone] = 1;
+                }
                 memcpy(&pal[j * 16], &cache[bone * 12], 48);
             }
         }
