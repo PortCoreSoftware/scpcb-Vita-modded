@@ -10,6 +10,22 @@
 #include "npcs.h"
 #include "save.h"
 
+void game_reset(void)
+{
+    G.selected_item = G.closest_door = G.closest_button = G.closest_item = G.door_hit = -1;
+    G.in_menu = G.sanity_hold = G.screen_hover = 0;
+    G.wearing_gasmask = G.wearing_nvg = G.wearing_hazmat = G.wearing_vest = 0;
+    G.wearing_714 = G.wearing_1499 = G.wearing_178 = 0;
+    G.contained_106 = G.contained_173_box = G.remote_door_on = G.remote_light_on = 0;
+    G.no_save = G.mtf_spawned = G.mtf_cam_seen = 0;
+    G.mtf_timer = G.mtf_cam_timer = 0;
+    G.cam_ovr = G.is_zombie = G.player_detected = G.nvg_blink = G.fall_pick_off = 0;
+    G.forest = 0;
+    G.fog_override = 0;
+    G.ambient_override = 0;
+    G.run_has_save = 0;
+}
+
 void game_save_state(Buf *b)
 {
     Player *p = &G.pl;
