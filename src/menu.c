@@ -21,6 +21,7 @@ static float g_time, g_flicker;
 static SaveInfo g_saves[64];
 static int g_nsaves, g_confirm_delete = -1;
 static int g_seed_cursor;
+static float g_dead_t;
 static const char *const g_diff_names[3] = { "Safe", "Euclid", "Keter" };
 
 /* ---------------------------------------------------------------- config */
@@ -195,7 +196,12 @@ void loading_draw(int percent)
 /* the touch screen: a finger that went down this frame inside the box */
 static int tapped(float x, float y, float w, float h)
 {
-    return G.in.touch_down && G.in.ntouch > 0 && G.in.tx[0] >= x && G.in.tx[0] < x + w && G.in.ty[0] >= y && G.in.ty[0] < y + h;
+    float tx, ty;
+    if (!G.in.touch_down || G.in.ntouch <= 0) return 0;
+    tx = G.in.tx[0];
+    ty = G.in.ty[0];
+    ui_to_local(&tx, &ty);
+    return tx >= x && tx < x + w && ty >= y && ty < y + h;
 }
 
 /* returns 1 when it is tapped */
@@ -208,7 +214,10 @@ static int button(float x, float y, float w, float h, const char *text, int sele
     }
     ui_image_uv(white, x, y, w, h, 0, 0, w / 256.0f, h / 256.0f, COL_WHITE);
     ui_image_uv(black, x + 3, y + 3, w - 6, h - 6, 0, 0, (w - 6) / 256.0f, (h - 6) / 256.0f, selected ? col4(90, 90, 90, 255) : COL_WHITE);
-    text_draw(FONT_MED, x + w / 2, y + h / 2 - text_height(FONT_MED) * 0.5f - 1, text, selected ? col4(255, 255, 255, 255) : col4(200, 200, 200, 255), 1);
+    {
+        const int f = text_width(FONT_MED, text) <= w - 8 ? FONT_MED : (text_width(FONT_MSG, text) <= w - 4 ? FONT_MSG : FONT_TINY);    /* (narrow buttons) */
+        text_draw(f, x + w / 2, y + h / 2 - text_height(f) * 0.5f - 1, text, selected ? col4(255, 255, 255, 255) : col4(200, 200, 200, 255), 1);
+    }
     if (!tapped(x, y, w, h)) return 0;
     snd_play(snd_get("Interact/Button"), 1.0f, 0, 0);
     return 1;
@@ -312,6 +321,7 @@ void menu_open(int screen)
     g_screen = screen;
     g_sel = 0;
     g_confirm_delete = -1;
+    g_dead_t = 0;
     if (screen == SCREEN_LOAD) g_nsaves = save_list(g_saves, 64);
     if (screen == SCREEN_NEW) { map_random_seed(menu_new_seed, 10); g_seed_cursor = 0; }
 }
@@ -351,7 +361,7 @@ static int title_screen(void)
     ui_image(logo, 480 - (float)logo->w * k * 0.5f, 544 - 20.0f * s - (float)logo->h * k, (float)logo->w * k, (float)logo->h * k, COL_WHITE);
     ui_blend_add(0);
     for (i = 0; i < 4; i++)
-        if (button(159 * s, (286 + 100 * (float)i) * s, 400 * s, 70 * s, items[i], g_sel == i)) { g_sel = i; tap = 1; }
+        if (button(300.0f, 112.0f + 70.0f * (float)i, 360.0f, 56.0f, items[i], g_sel == i)) { g_sel = i; tap = 1; }
     if (nav(4) || tap) {
         if (g_sel == 0) menu_open(SCREEN_NEW);
         else if (g_sel == 1) menu_open(SCREEN_LOAD);
@@ -370,6 +380,7 @@ static int new_screen(void)
     const float x = 160 * SC, y = 376 * SC;
     int back;
     background();
+    ui_transform(1.45f, 133.0f, -211.0f);
     back = header("NEW GAME");
     frame(x, y, 580 * SC, 330 * SC);
     text_draw(FONT_MSG, x + 20 * SC, y + 30 * SC, "Map seed:", pick(g_sel == 0), 0);
@@ -377,7 +388,7 @@ static int new_screen(void)
     text_draw(FONT_MSG, x + 160 * SC, y + 30 * SC, menu_new_seed, COL_WHITE, 0);
     if (tapped(x, y + 10 * SC, 420 * SC, 50 * SC)) g_sel = 0;
     text_draw(FONT_MSG, x + 20 * SC, y + 90 * SC, "Enable intro sequence:", pick(g_sel == 1), 0);
-    if (tick(x + 280 * SC, y + 90 * SC, menu_new_intro)) { g_sel = 1; menu_new_intro = !menu_new_intro; }
+    if (tick(x + 340 * SC, y + 90 * SC, menu_new_intro)) { g_sel = 1; menu_new_intro = !menu_new_intro; }
     text_draw(FONT_MSG, x + 20 * SC, y + 140 * SC, "Difficulty:", pick(g_sel == 2), 0);
     for (i = 0; i < 3; i++) {
         float ty = y + (180 + 34 * i) * SC;
@@ -417,13 +428,14 @@ static int new_screen(void)
             "The game can be saved any time. However, as in the case of SCP Objects, a Safe classification does not mean that handling it does not pose a threat.",
             "In Euclid difficulty, saving is only allowed at specific locations marked by lit up computer screens. Euclid-class objects are inherently unpredictable, so that reliable containment is not always possible.",
             "Keter means that the game is deleted when you die. Keter-class objects are highly hazardous and difficult to contain." };
-        text_draw_wrap(FONT_SMALL, x + 160 * SC, y + 175 * SC, 390 * SC, desc[menu_new_difficulty], col4(200, 200, 200, 255), 0);
+        text_draw_wrap(FONT_TINY, x + 160 * SC, y + 172 * SC, 395 * SC, desc[menu_new_difficulty], col4(200, 200, 200, 255), 0);
     }
     {
         int start = 0;
         for (i = 0; i < 1; i++) start = button(x + 420 * SC, y + 350 * SC, 160 * SC, 70 * SC, "START", g_sel == 3);
         if (start) g_sel = 3;
         nav(4);
+        ui_transform(1.0f, 0, 0);
         hint("Up/Down select   Left/Right change   R next character   L delete   Triangle random seed   O back");
         if ((G.in.pressed & BTN_CIRCLE) || back) { menu_open(SCREEN_TITLE); return MENU_NONE; }
         if (g_sel == 3 && ((G.in.pressed & BTN_CROSS) || start)) {
@@ -444,6 +456,7 @@ static int load_screen(void)
     char buf[160];
     const float x = 160 * SC, y = 376 * SC;
     background();
+    ui_transform(1.45f, 133.0f, -211.0f);
     back = header("LOAD GAME");
     frame(x, y, 580 * SC, g_nsaves ? 500 * SC : 296 * SC);
     if ((G.in.pressed & BTN_CIRCLE && g_confirm_delete < 0) || back) { menu_open(load_back()); return MENU_NONE; }
@@ -471,7 +484,7 @@ static int load_screen(void)
     text_draw(FONT_MSG, x + 290 * SC, y + 525 * SC, buf, COL_WHITE, 1);
     if (button(x + 530 * SC, y + 510 * SC, 50 * SC, 55 * SC, ">", 0) && page + 1 < pages) g_sel = (page + 1) * 5;
     if (g_confirm_delete >= 0) {
-        const float bx = 740 * SC, by = 376 * SC;
+        const float bx = 240 * SC, by = 476 * SC;
         int yes, no;
         frame(bx, by, 420 * SC, 200 * SC);
         text_draw_wrap(FONT_SMALL, bx + 20 * SC, by + 20 * SC, 380 * SC, "Are you sure you want to delete this save?", COL_WHITE, 0);
@@ -502,10 +515,11 @@ static int options_screen(int in_game)
     const float x = 160 * SC, y = 376 * SC;
     if (!in_game) background();
     else ui_rect(0, 0, 960, 544, col4(0, 0, 0, 160));
+    ui_transform(1.45f, 133.0f, -211.0f);
     back = header("OPTIONS");
     frame(x, y, 580 * SC, 60 * SC);
     for (i = 0; i < 4; i++)
-        if (button(x + (20 + 140 * i) * SC, y + 15 * SC, 116 * SC, 30 * SC, tabs[i], tab == i)) { tab = i; row = 0; }
+        if (button(x + (8 + 142 * i) * SC, y + 12 * SC, 138 * SC, 36 * SC, tabs[i], tab == i)) { tab = i; row = 0; }
     if (G.in.pressed & BTN_L) { tab = (tab + 3) % 4; row = 0; }
     if (G.in.pressed & BTN_R) { tab = (tab + 1) % 4; row = 0; }
     while (rows[tab][n] >= 0) n++;
@@ -528,8 +542,8 @@ static int options_screen(int in_game)
             else if (o == 8) snprintf(val, sizeof(val), "%s%s", G.set.aa == 0 ? "Off" : G.set.aa == 1 ? "2x" : "4x", G.set.aa != plat_aa() ? " (restart)" : "");
             else snprintf(val, sizeof(val), "%s", G.set.fps30 == 2 ? "Auto" : G.set.fps30 ? "30" : "60");
             if (button(cx, ry - 2, 40 * SC, 30 * SC, "<", 0)) { row = i; g_sel = o; d = -1; }
-            text_draw(FONT_MSG, cx + 110 * SC, ry, val, COL_WHITE, 1);
-            if (button(cx + 180 * SC, ry - 2, 40 * SC, 30 * SC, ">", 0)) { row = i; g_sel = o; d = 1; }
+            text_draw(FONT_MSG, cx + 140 * SC, ry, val, COL_WHITE, 1);
+            if (button(cx + 240 * SC, ry - 2, 40 * SC, 30 * SC, ">", 0)) { row = i; g_sel = o; d = 1; }
         }
     }
     if (d) {
@@ -581,6 +595,7 @@ static int pause_screen(void)
     const char *items[5] = { "Resume", "Load Game", "Achievements", "Options", "Quit to Menu" };
     int i, act = MENU_NONE, tap = 0;
     ui_rect(0, 0, 960, 544, col4(0, 0, 0, 120));
+    ui_transform(1.65f, 480.0f * -0.65f, 272.0f * -0.65f);
     menu_panel("PAUSED");
     if (G.set.difficulty == 2) items[1] = "Save & Quit";       /* (Keter: SAVEONQUIT) */
     for (i = 0; i < 5; i++)
@@ -631,17 +646,29 @@ static int achv_screen(void)
 
 static int dead_screen(void)
 {
-    int act = MENU_NONE, tap = 0;
-    const float y = PANEL_Y + 75.0f * MS;
-    const int keter = G.set.difficulty == 2, can = !keter && save_exists(G.save_name);
-    ui_rect(0, 0, 960, 544, col4(0, 0, 0, 120));
-    menu_panel("YOU DIED");
-    if (!can) g_sel = 1;
-    if (!keter && button(PANEL_X, y, 390 * MS, 60 * MS, "Load Game", g_sel == 0) && can) { g_sel = 0; tap = 1; }
-    if (!can && !keter) ui_rect(PANEL_X, y, 390 * MS, 60 * MS, col4(0, 0, 0, 160));
-    if (button(PANEL_X, y + 80.0f * MS, 390 * MS, 60 * MS, "Quit to Menu", g_sel == 1)) { g_sel = 1; tap = 1; }
-    if (G.pl.death_msg[0]) text_draw_wrap(FONT_MED, PANEL_X, y + 165.0f * MS, 390 * MS, G.pl.death_msg, COL_WHITE, 1);
-    if (nav(2) || tap) act = (g_sel == 0 && can) ? MENU_RETRY : MENU_QUIT_TO_TITLE;
+    int act = MENU_NONE, tap = 0, d = lr();
+    const int keter = G.set.difficulty == 2;
+    const int load = !keter && G.run_has_save && save_exists(G.save_name);
+    char buf[160];
+    float fade;
+    g_dead_t += G.dt;
+    ui_rect(0, 0, 960, 544, col4(0, 0, 0, 230));          /* (as dark as the fall ended) */
+    frame(60, 24, 840, 496);
+    text_draw(FONT_BIG, 480, 44, "YOU DIED", COL_WHITE, 1);
+    snprintf(buf, sizeof(buf), "Difficulty: %s    Map seed: %s", g_diff_names[clampi(G.set.difficulty, 0, 2)], G.seed);
+    text_draw(FONT_SMALL, 480, 98, buf, col4(180, 180, 180, 255), 1);
+    if (G.pl.death_msg[0]) text_draw_wrap(FONT_MED, 100, 136, 760, G.pl.death_msg, COL_WHITE, 1);
+    if (keter) g_sel = 1;
+    if (!keter && button(150, 440, 300, 56, load ? "Load Game" : "Restart", g_sel == 0)) { g_sel = 0; tap = 1; }
+    if (button(keter ? 330 : 510, 440, 300, 56, "Quit to Menu", g_sel == 1)) { g_sel = 1; tap = 1; }
+    /* the panel fades in, and takes no input until it has (a press meant for the game does not skip it) */
+    fade = 1.0f - g_dead_t / 0.8f;
+    if (fade > 0) {
+        ui_rect(0, 0, 960, 544, col4(0, 0, 0, (int)(minf(fade, 1.0f) * 255.0f)));
+        return MENU_NONE;
+    }
+    if (d && !keter) g_sel = d < 0 ? 0 : 1;
+    if (nav(2) || tap) act = (g_sel == 0 && !keter) ? MENU_RETRY : MENU_QUIT_TO_TITLE;
     return act;
 }
 
