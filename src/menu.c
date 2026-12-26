@@ -436,7 +436,7 @@ static int new_screen(void)
         if (start) g_sel = 3;
         nav(4);
         ui_transform(1.0f, 0, 0);
-        hint("Up/Down select   Left/Right change   R next character   L delete   Triangle random seed   O back");
+        hint("Up/Down select   Left/Right change   " BI_R " next character   " BI_L " delete   " BI_TRIANGLE " random seed   " BI_CIRCLE " back");
         if ((G.in.pressed & BTN_CIRCLE) || back) { menu_open(SCREEN_TITLE); return MENU_NONE; }
         if (g_sel == 3 && ((G.in.pressed & BTN_CROSS) || start)) {
             if (!menu_new_seed[0]) map_random_seed(menu_new_seed, 10);
@@ -639,7 +639,7 @@ static int achv_screen(void)
     text_draw(FONT_MED, 480, 456, achv_name(g_sel), achv_has(g_sel) ? COL_WHITE : col4(130, 130, 130, 255), 1);
     text_draw(FONT_SMALL, 480, 486, achv_desc(g_sel), achv_has(g_sel) ? col4(200, 200, 200, 255) : col4(110, 110, 110, 255), 1);
     if ((p & (BTN_CIRCLE | BTN_CROSS)) || back_button(40, 40)) { menu_open(SCREEN_PAUSE); g_sel = 2; }
-    hint("D-pad choose   O back   (or tap)");
+    hint("D-pad choose   " BI_CIRCLE " back   (or tap)");
     (void)bg;
     return MENU_NONE;
 }
@@ -689,6 +689,18 @@ int menu_frame(float dt)
     case SCREEN_PAUSE: act = pause_screen(); break;
     case SCREEN_DEAD: act = dead_screen(); break;
     case SCREEN_ACHV: act = achv_screen(); break;
+    }
+    {
+        const char *h = NULL;
+        switch (g_screen) {
+        case SCREEN_TITLE: h = BI_CROSS " select"; break;
+        case SCREEN_LOAD: h = g_confirm_delete >= 0 ? BI_CROSS " yes   " BI_CIRCLE " no" : BI_CROSS " load   " BI_TRIANGLE " delete   " BI_CIRCLE " back"; break;
+        case SCREEN_OPTIONS: h = "D-pad change   " BI_CIRCLE " back"; break;
+        case SCREEN_PAUSE: h = BI_CROSS " select   " BI_CIRCLE " resume"; break;
+        case SCREEN_DEAD: h = BI_CROSS " select"; break;
+        }
+        ui_transform(1.0f, 0, 0);
+        if (h) text_draw(FONT_SMALL, 12, 518, h, col4(190, 190, 190, 255), 0);
     }
     ui_end();
     return act;
