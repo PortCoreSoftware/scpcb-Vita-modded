@@ -58,7 +58,7 @@ static const char *room_fs =
 static const char *bump_vs =
     VER "attribute vec3 aPos;\nattribute vec4 aCol;\nattribute vec2 aUv0;\nattribute vec2 aUv1;\nattribute vec4 aLight;\n" COMMON_VS
     "uniform float scale;\nuniform float amb;\n"
-    "varying hv4 vCol;\nvarying vec2 vT0;\nvarying vec2 vT1;\nvarying hv4 vFog;\nvarying hv4 vAmb;\nvarying vec3 vL;\n"
+    "varying hv4 vCol;\nvarying vec2 vT0;\nvarying vec2 vT1;\nvarying hv4 vFog;\nvarying hv4 vAmb;\nvarying vec4 vL;\n"
     "void main() {\n"
     "  gl_Position = c0 * aPos.x + c1 * aPos.y + c2 * aPos.z + c3;\n"
     "  float d = dot(fogp.xyz, aPos) + fogp.w;\n"
@@ -67,14 +67,19 @@ static const char *bump_vs =
     "  vFog = vec4(fogc.rgb * (1.0 - f), 0.0);\n"
     "  vAmb = vec4(vec3(amb * f * scale), 0.0);\n"
     "  vT0 = aUv0; vT1 = aUv1;\n"
-    "  vL = aLight.xyz * 2.0 - vec3(1.0);\n"
+    "  vL = vec4(aLight.xyz * 2.0 - vec3(1.0), clamp((9.0 - gl_Position.w) * 0.2, 0.0, 1.0));\n"   /* relief fades out from 4 to 9 */
     "}\n";
+/* x = r * a reads both layouts: tools/make_bumps.py's (x in alpha, r = 1) and a plain RGB map (a = 1). z is rebuilt, so
+ * the shortened normals of the small mip levels do not darken distant surfaces */
 static const char *bump_fs =
     VER "uniform sampler2D tDiff;\nuniform sampler2D tLm;\nuniform sampler2D tBump;\n"
-    "varying hv4 vCol;\nvarying vec2 vT0;\nvarying vec2 vT1;\nvarying hv4 vFog;\nvarying hv4 vAmb;\nvarying vec3 vL;\n"
+    "varying hv4 vCol;\nvarying vec2 vT0;\nvarying vec2 vT1;\nvarying hv4 vFog;\nvarying hv4 vAmb;\nvarying vec4 vL;\n"
     "void main() {\n"
-    "  vec3 n = texture2D(tBump, vT0).xyz * 2.0 - vec3(1.0);\n"
-    "  float k = clamp(1.0 + 2.0 * (dot(n, vL) - vL.z), 0.4, 1.6);\n"
+    "  vec4 t = texture2D(tBump, vT0);\n"
+    "  vec2 xy = vec2(t.r * t.a, t.g) * 2.0 - vec2(1.0);\n"
+    "  vec3 n = vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.04)));\n"
+    "  vec3 l = normalize(vL.xyz);\n"
+    "  float k = clamp(1.0 + 2.0 * vL.w * (dot(n, l) - l.z), 0.4, 1.6);\n"
     "  gl_FragColor = (H4(texture2D(tLm, vT1)) * vCol + vAmb) * H4(texture2D(tDiff, vT0)) * H4(k) + vFog;\n"
     "}\n";
 
@@ -1278,6 +1283,10 @@ float text_draw(int font, float x, float y, const char *s, Col c, int align)
             /* (a black draw is the text's shadow) */
             Col tint = (c.r | c.g | c.b) ? col4(255, 255, 255, c.a) : c;
             if (ic) ui_image(ic, px, y - f->ascent * 0.5f - sz * 0.45f, sz, sz, tint);
+            else {
+                static const char *const alt[7] = { "X", "O", "[]", "/\\", "L", "R", "ST" };
+                text_draw(font, px, y - f->ascent, alt[c2 - 1], c, 0);
+            }
             px += sz;
             continue;
         }
