@@ -836,7 +836,7 @@ void intro_update(Event *e)
     Player *p = &G.pl;
     int i;
     I.room = e->room;
-    G.no_save = e->state2 == 0;
+    if (G.pl.room == e->room && e->state2 == 0) G.no_save = 1;
     if (p->kill_timer >= 0 && e->state2 == 0) {
         world_pin_room(G.w, e->room, 1);
         if (e->state3 > 0) {
