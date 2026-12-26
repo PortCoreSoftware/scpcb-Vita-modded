@@ -440,7 +440,7 @@ void scp294_draw(void)
         ui_rect(kx, ky, 35.5f * s, 36.5f * s, col4(255, 255, 255, 50));
         ui_frame(kx, ky, 35.5f * s, 36.5f * s, 2.0f, col4(255, 220, 60, 255));
     }
-    text_draw(FONT_SMALL, 480, 528, "X press   Square delete   Start dispense   O back", col4(200, 200, 200, 255), 1);
+    text_draw(FONT_SMALL, 480, 528, BI_CROSS " press   " BI_SQUARE " delete   " BI_START " dispense   " BI_CIRCLE " back", col4(200, 200, 200, 255), 1);
 }
 
 void scp294_cure(void) { g_death_timer = 0; }
