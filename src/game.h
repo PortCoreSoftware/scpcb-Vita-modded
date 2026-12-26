@@ -144,9 +144,12 @@ typedef struct {
                                     set it lower, it eases back by itself) */
     float temp_light_vol;        /* TempLightVolume: from the lights round the player, >= 1 (world_light_volume) */
     float deaf_timer;            /* DeafTimer: new sounds play silent meanwhile (SCP-066's Beethoven) */
+    int run_has_save;            /* this run saved or was loaded: the death screen may load it */
 } Game;
 
 extern Game G;
+
+void game_reset(void);            /* game.c: nothing carried over from the last run */
 
 /* player.c */
 void player_init(vec3 pos, float yaw);
