@@ -947,7 +947,7 @@ static void keypad_draw(void)
         ui_rect(kx, ky, 55.0f * s, 51.0f * s, col4(255, 255, 255, 50));
         ui_frame(kx, ky, 55.0f * s, 51.0f * s, 2.0f, col4(255, 220, 60, 255));
     }
-    text_draw(FONT_SMALL, 480, 528, "X press   Square clear   O back", col4(200, 200, 200, 255), 1);
+    text_draw(FONT_SMALL, 480, 528, BI_CROSS " press   " BI_SQUARE " clear   " BI_CIRCLE " back", col4(200, 200, 200, 255), 1);
 }
 
 /* ---------------------------------------------------------------- screens (roomscreens.txt: UpdateScreens) */
@@ -1078,7 +1078,7 @@ static void update_doors_input(void)
     {
         int was = g_save_spot;
         g_save_spot = G.screen_hover || g_screen_shown >= 0 || events_save_monitor_near(eye, fwd);
-        if (G.set.difficulty == 1 && g_save_spot && !was && G.pl.msg_timer <= 0) player_msg("Press " BI_CIRCLE " to save.", 4);
+        if (G.set.difficulty == 1 && g_save_spot && !was && G.pl.msg_timer <= 0) player_msg("Press SELECT to save.", 4);
     }
 #ifndef __vita__
     if (getenv("SCP_HAND_TEST")) {
@@ -1308,9 +1308,9 @@ static void play_frame(void)
         return;
     }
     world_update_doors(G.w, G.dt, &G.pl.pos, &hit);
-    /* Circle with nothing open and nothing to put away: save (asked before the overlays take the press) */
-    int circle_save = (G.in.pressed & BTN_CIRCLE) && !G.in_menu && !inventory_open() && !keypad_is_open() && !scp294_active() &&
-                      !items_circle_busy() && G.pl.kill_timer >= 0 && G.pl.playable;
+    /* SELECT saves; Circle only closes and puts away, so saving never unequips anything */
+    int quick_save = (G.in.pressed & BTN_SELECT) && !G.in_menu && !inventory_open() && !keypad_is_open() && !scp294_active() &&
+                     G.pl.kill_timer >= 0 && G.pl.playable;
     inventory_update();
     keypad_update();
     scp294_update();
@@ -1347,7 +1347,7 @@ static void play_frame(void)
     PH_MARK(PH_MOVE);
     npcs_update();
     PH_MARK(PH_NPCS);
-    if (circle_save && !G.in_menu) {
+    if (quick_save && !G.in_menu) {
         if (G.set.difficulty == 2) player_msg("Use Save & Quit in the pause menu.", 4);
         else do_save();
     }
