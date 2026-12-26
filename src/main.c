@@ -1,4 +1,5 @@
 /* Main loop and game states: title menu, loading, playing, paused, dead; the benchmark run. */
+#include "intro.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -310,6 +311,8 @@ static void free_game(void)
 }
 
 static void screens_load(void);
+static float g_blur_vol;
+static int g_blur_have;
 static int g_kp_door = -1, g_screen_shown = -1, g_save_spot;
 
 /* the sounds heard all the time, asked for while the world loads so the decoder has them before they are first
@@ -377,6 +380,9 @@ static int begin_world(const char *seed, int intro)
 {
     float x, y, z, yaw;
     free_game();
+    game_reset();
+    g_blur_vol = 0;
+    g_blur_have = 0;
     /* nothing left open from the game before (a death at a keypad or a screen) */
     g_kp_door = -1;
     g_screen_shown = -1;
@@ -443,6 +449,7 @@ static int load_game(const char *name)
     if (save_apply(name)) player_msg("The save could not be fully restored.", 5);
     world_stream(G.w, G.pl.pos, 1, loading_progress);
     G.pl.drop_speed = 0;
+    G.run_has_save = 1;
     return 0;
 }
 
@@ -1270,7 +1277,8 @@ static void hitch_log(double work)
 static int do_save(void)
 {
     const char *rn = G.pl.room >= 0 ? world_room_name(G.w, G.pl.room) : "";
-    int here = strcmp(rn, "173") && strcmp(rn, "gatea") &&
+    /* (the intro room only counts while the intro runs: its large bounds must not block saving later) */
+    int here = !(intro_active() && !strcmp(rn, "173")) && strcmp(rn, "gatea") &&
                !(!strcmp(rn, "exit1") && G.pl.pos.y - G.w->rooms[G.pl.room].off.y > 1040.0f * RS);
     if (G.set.difficulty == 2) {
         if (!here || G.no_save) player_msg("You cannot save in this location.", 4);
@@ -1280,6 +1288,7 @@ static int do_save(void)
     else if (G.no_save) player_msg("You cannot save at this moment.", 4);
     else if (G.set.difficulty == 1 && !save_spot_near()) player_msg("Saving is only permitted on clickable monitors scattered throughout the facility.", 5);
     else if (save_game(G.save_name) == 0) {
+        G.run_has_save = 1;
         player_msg("Game progress saved.", 4);
         snd_play(snd_get(G.set.difficulty == 1 ? "General/Save2" : "General/Save1"), 1.0f, 0, 0);
     } else
@@ -1375,7 +1384,7 @@ static void play_frame(void)
     achv_popups_draw(G.dt);
     ui_end();
     PH_MARK(PH_HUD);
-    if (G.pl.kill_timer < -200.0f || G.pl.dead == 2) {
+    if (G.pl.kill_timer < -360.0f || G.pl.dead == 2) {
         if (G.pl.dead == 2) {
             free_game();
             g_state = ST_MENU;
@@ -1801,8 +1810,10 @@ int main(int argc, char **argv)
             render_world();
             act = menu_frame(G.dt);
             if (act == MENU_RETRY) {
-                if (save_exists(G.save_name) && load_game(G.save_name) == 0) g_state = ST_PLAY;
-                else if (new_game(G.seed, G.intro, G.set.difficulty) == 0) g_state = ST_PLAY;
+                char seed[32];
+                str_copy(seed, G.seed, sizeof(seed));    /* (begin_world writes G.seed) */
+                if (G.run_has_save && save_exists(G.save_name) && load_game(G.save_name) == 0) g_state = ST_PLAY;
+                else if (new_game(seed, G.intro, G.set.difficulty) == 0) g_state = ST_PLAY;
             } else if (act == MENU_QUIT_TO_TITLE) {
                 free_game();
                 g_state = ST_MENU;
