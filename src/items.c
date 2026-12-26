@@ -1011,6 +1011,7 @@ static void other_update(void)
         take_out(idx);
         drop(idx);
         g_other = -1;
+        G.in.pressed &= ~(unsigned)BTN_SQUARE;
     } else if (in->pressed & BTN_CIRCLE) {
         if (g_other_move >= 0) g_other_move = -1;
         else g_other = -1;
@@ -1297,7 +1298,7 @@ void inventory_update(void)
             g_inv_move = -1;
         }
     }
-    if ((in->pressed & BTN_SQUARE) && g_inv[g_inv_sel] >= 0) inv_drop(g_inv[g_inv_sel]);
+    if ((in->pressed & BTN_SQUARE) && g_inv[g_inv_sel] >= 0) { inv_drop(g_inv[g_inv_sel]); G.in.pressed &= ~(unsigned)BTN_SQUARE; }
     if (in->pressed & BTN_CIRCLE) { g_inv_open = 0; g_inv_move = -1; }
     if (!g_inv_open) G.in_menu = 0;
 }
