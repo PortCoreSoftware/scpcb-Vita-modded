@@ -86,6 +86,9 @@ static inline Col col4(int r, int g, int b, int a) { Col c = { (unsigned char)r,
 void ui_begin(void);             /* 2D pass, pixel coordinates of the virtual 960x544 screen */
 void ui_end(void);
 void ui_flush(void);
+/* scales what follows: a point p is drawn at (ox, oy) + p * s; ui_begin / ui_end reset it */
+void ui_transform(float s, float ox, float oy);
+void ui_to_local(float *x, float *y);     /* a screen point (a touch) in the scaled coordinates */
 void ui_rect(float x, float y, float w, float h, Col c);
 void ui_frame(float x, float y, float w, float h, float t, Col c);
 void ui_image(const Tex *t, float x, float y, float w, float h, Col c);
@@ -99,7 +102,7 @@ int gfx_composite(const Tex *scene, float u0, float v0, float u1, float v1, cons
 void ui_blend_off(int on);       /* no blending (opaque full-screen copies: the stretched 3D view) */
 
 /* fonts */
-enum { FONT_SMALL, FONT_MED, FONT_BIG, FONT_DIGI, FONT_MSG, FONT_MENU, FONT_JOURNAL, FONT_COUNT };
+enum { FONT_SMALL, FONT_MED, FONT_BIG, FONT_DIGI, FONT_MSG, FONT_MENU, FONT_JOURNAL, FONT_TINY, FONT_COUNT };
 /* button pictures inside any text (data/buttonsicon/NAME.png) */
 #define BI_CROSS    "\001"
 #define BI_CIRCLE   "\002"
