@@ -701,7 +701,7 @@ int world_door_button(World *w, vec3 eye, vec3 fwd, float maxd, int *which)
     float bests = 1e9f;
     for (i = 0; i < w->ndoors; i++) {
         WDoor *d = &w->doors[i];
-        if (d->hidden || d->dist > 3.0f) continue;
+        if (d->hidden) continue;
         if (!(d->openstate >= 180.0f || d->openstate <= 0.0f)) continue;
         for (b = 0; b < 2; b++) {
             vec3 to, dir;
@@ -715,7 +715,8 @@ int world_door_button(World *w, vec3 eye, vec3 fwd, float maxd, int *which)
             score = flat + (v3dot(dir, fwd) < 0.82f ? 10.0f : 0.0f);
             if (score >= bests) continue;
             /* a button set a little into a wall or a door frame: look at points further out from it too */
-            if (!world_visible(w, eye, v3sub(d->btn[b], v3scale(dir, 0.06f))) &&
+            if (!(flat < 0.5f && dist < 0.7f && v3dot(dir, fwd) >= 0.82f && -to.x * sinf(d->btn_yaw[b] * DEG2RAD) + to.z * cosf(d->btn_yaw[b] * DEG2RAD) > 0.05f) &&
+                !world_visible(w, eye, v3sub(d->btn[b], v3scale(dir, 0.06f))) &&
                 !world_visible(w, eye, v3sub(d->btn[b], v3scale(dir, 0.12f))) &&
                 !world_visible(w, eye, v3sub(d->btn[b], v3scale(dir, 0.18f))))
                 continue;
@@ -934,7 +935,16 @@ void world_draw_doors(World *w)
         WDoor *d = &w->doors[i];
         ModelLight l;
         mat4 xf;
-        if (d->hidden || v3dist(d->pos, g_cam.eye) > lim) continue;
+        if (d->hidden) continue;
+        for (leaf = 0; leaf < 2; leaf++) {
+            int bt = d->code[0] ? 2 : (d->keycard > 0 ? 1 : (d->keycard < 0 ? 3 : 0));
+            if (!d->has_btn[leaf] || !g_btn_mdl[bt] || v3dist(d->btn[leaf], g_cam.eye) > lim) continue;
+            if (!gfx_sphere_visible(d->btn[leaf], 0.3f)) continue;
+            world_model_light(w, d->btn[leaf], &l);
+            xf = m4_mul(m4_translate(d->btn[leaf].x, d->btn[leaf].y, d->btn[leaf].z), m4_yaw(d->btn_yaw[leaf]));
+            model_draw(g_btn_mdl[bt], &xf, &l);
+        }
+        if (v3dist(d->pos, g_cam.eye) > lim) continue;
         if (!gfx_sphere_visible(v3add(d->pos, v3(0, 1.2f, 0)), 2.0f)) continue;
         world_model_light(w, v3add(d->pos, v3(0, 1.2f, 0)), &l);
         for (leaf = 0; leaf < 2; leaf++) {
@@ -947,12 +957,6 @@ void world_draw_doors(World *w)
         if (d->dir != DOOR_BIG && d->dir != DOOR_914 && g_door_mdl[1]) {
             xf = m4_mul(m4_translate(d->pos.x, d->pos.y, d->pos.z), m4_yaw((float)d->angle));
             model_draw(g_door_mdl[1], &xf, &l);
-        }
-        for (leaf = 0; leaf < 2; leaf++) {
-            int bt = d->code[0] ? 2 : (d->keycard > 0 ? 1 : (d->keycard < 0 ? 3 : 0));
-            if (!d->has_btn[leaf] || !g_btn_mdl[bt]) continue;
-            xf = m4_mul(m4_translate(d->btn[leaf].x, d->btn[leaf].y, d->btn[leaf].z), m4_yaw(d->btn_yaw[leaf]));
-            model_draw(g_btn_mdl[bt], &xf, &l);
         }
     }
 }
