@@ -5,6 +5,7 @@
 #include "gfx.h"
 
 #define MODEL_MAX_SURF 16
+void anim_set_neck(const float *rot, vec3 bind);
 #define SKIN_PAL 48             /* palette in the .sca v2 batches */
 /* the shader's bone uniforms: 4 vec4 rows each (3 used). Not 3: on the Vita's GPU a palette with a 48-byte stride
  * reads every odd entry as garbage (its 48-byte loads need 32-byte alignment) */
