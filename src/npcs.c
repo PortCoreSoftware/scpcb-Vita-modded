@@ -333,6 +333,23 @@ static void update_173(Npc *n, int idx)
         return;
     }
     if (n->idle >= 2) return;
+    /* put away under the map (the start room's scene does that) and no way back found: after 20 s it comes back
+     * into an unseen room near the player */
+    {
+        static float away;
+        if (n->idle || n->pos.y > -10.0f || !player_in_reachable_room(1)) away = 0;
+        else if ((away += G.fps_factor) > 70.0f * 20.0f) {
+            int tries;
+            for (tries = 0; tries < 60; tries++) {
+                int ri = Rand(0, G.w->nrooms - 1);
+                float d = v3dist_xz(G.w->rooms[ri].off, G.pl.pos);
+                if (G.w->map->rooms[ri].offgrid || d < 12.0f || d > 28.0f || gfx_sphere_visible(G.w->rooms[ri].off, 1.0f)) continue;
+                npc_teleport(n, v3add(G.w->rooms[ri].off, v3(0, 0.3f, 0)));
+                away = 0;
+                break;
+            }
+        }
+    }
     if (!n->idle) {
         if (dist < 15.0f) {
             if (dist < 10.0f && npc_sees_player(n)) { temp = 1; n->enemy = G.pl.pos; }
