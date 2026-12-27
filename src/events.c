@@ -7126,7 +7126,7 @@ void events_update(void)
             if (!g_music_want[0]) { if (music_current()[0]) music_stop(); }
             else if (strcmp(music_current(), rel)) music_play(g_music_want, 0.5f);
             g_zone_music = -1;
-        } else if (z >= 1 && z <= 3 && z != g_zone_music && !(event_find("alarm") >= 0 && g_events[event_find("alarm")].state2 == 0 &&
+        } else if (z >= 1 && z <= 3 && (z != g_zone_music || !music_current()[0] || !strcmp(music_current(), "SFX/Music/Menu.ogg")) && !(event_find("alarm") >= 0 && g_events[event_find("alarm")].state2 == 0 &&
                                                      g_events[event_find("alarm")].room == G.pl.room)) {
             music_play(zmusic[z], 0.5f);
             g_zone_music = z;
