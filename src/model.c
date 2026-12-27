@@ -115,6 +115,48 @@ void model_put(Model *m)
 }
 
 /* light directions into model space (the shader works there) */
+static GLuint bump_of(const Tex *t)
+{
+    static const char *const pair[][2] = {
+        { "173texture", "173_norm" }, { "106_diffuse", "106_normals" }, { "966_diffusetest_1024_01", "966_normals" },
+        { "scp-066_diffuse01", "scp-066_normal" }, { "scp-939_licker_diffusetest01", "scp-939_licker_normal" },
+        { "mtf_newdiffuse02", "mtf_newnormal01" },
+    };
+    static Tex map[6];
+    static int state[6];
+    int i;
+    if (!t) return 0;
+    for (i = 0; i < 6; i++) {
+        if (tex_get_cached(pair[i][0]) != t) continue;
+        if (!state[i]) {
+            char rel[64], path[600];
+            snprintf(rel, sizeof(rel), "bmp/%s.stx", pair[i][1]);
+            state[i] = tex_load_stx(&map[i], data_path(path, sizeof(path), rel)) ? -1 : 1;
+        }
+        return state[i] > 0 ? map[i].id : 0;
+    }
+    return 0;
+}
+
+static void bind_bump(const Tex *t)
+{
+    static GLuint flat;
+    GLuint id = bump_of(t);
+    glActiveTexture(GL_TEXTURE1);
+    if (!id) {
+        if (!flat) {
+            static const unsigned char px[4] = { 128, 128, 255, 255 };
+            glGenTextures(1, &flat);
+            glBindTexture(GL_TEXTURE_2D, flat);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        }
+        id = flat;
+    }
+    glBindTexture(GL_TEXTURE_2D, id);
+    glActiveTexture(GL_TEXTURE0);
+}
+
 static void set_light(int prog, const mat4 *xf, const ModelLight *l, const float *surf_col)
 {
     float d[16], c[16], amb[3];
@@ -165,6 +207,9 @@ void model_draw_tex(const Model *m, const mat4 *xf, const ModelLight *l, const T
     else if (!override)
         for (i = 0; i < m->nsurf; i++)
             if (m->surf[i].t && needs_cut(m->surf[i].t)) { prog = PROG_MODEL; break; }
+    if (prog == PROG_MODEL_OPQ && g_prog[PROG_MODEL_BUMP].id && !override)
+        for (i = 0; i < m->nsurf; i++)
+            if (bump_of(m->surf[i].t)) { prog = PROG_MODEL_BUMP; break; }
     p = &g_prog[prog];
     gfx_use(prog, xf);
     glBindBuffer(GL_ARRAY_BUFFER, m->vbo);
@@ -185,6 +230,7 @@ void model_draw_tex(const Model *m, const mat4 *xf, const ModelLight *l, const T
         glVertexAttribPointer((GLuint)p->a_pos, 3, GL_FLOAT, GL_FALSE, 32, o);
         glVertexAttribPointer((GLuint)p->a_nrm, 3, GL_FLOAT, GL_FALSE, 32, o + 12);
         glVertexAttribPointer((GLuint)p->a_uv0, 2, GL_FLOAT, GL_FALSE, 32, o + 24);
+        if (prog == PROG_MODEL_BUMP) bind_bump(s->t);
         glBindTexture(GL_TEXTURE_2D, override ? override->id : (s->t ? s->t->id : tex_white()->id));
         glDrawElements(GL_TRIANGLES, (GLsizei)s->icount, GL_UNSIGNED_SHORT, (const GLvoid *)((size_t)s->istart * 2));
         g_draw_stats.draws++;
@@ -580,6 +626,9 @@ void anim_draw_tex(const AnimModel *m, float frame, const mat4 *xf, const ModelL
     else if (!override)
         for (bi = 0; bi < m->nbatches; bi++)
             if (m->batch[bi].t && needs_cut(m->batch[bi].t)) { prog = PROG_SKIN; break; }
+    if (prog == PROG_SKIN_OPQ && g_prog[PROG_SKIN_BUMP].id && !override)
+        for (bi = 0; bi < m->nbatches; bi++)
+            if (bump_of(m->batch[bi].t)) { prog = PROG_SKIN_BUMP; break; }
     p = &g_prog[prog];
     frame_pair(m, frame, &f0, &f1, &k);
     memset(have, 0, sizeof(have));
@@ -618,6 +667,7 @@ void anim_draw_tex(const AnimModel *m, float frame, const mat4 *xf, const ModelL
             }
         }
         glUniform4fv(p->u_bones, (GLsizei)(b->nb * 4), pal);
+        if (prog == PROG_SKIN_BUMP) bind_bump(b->t);
         glBindTexture(GL_TEXTURE_2D, override ? override->id : (b->t ? b->t->id : tex_white()->id));
         glDrawElements(GL_TRIANGLES, (GLsizei)b->index_count, GL_UNSIGNED_SHORT, (const GLvoid *)((size_t)b->first_index * 2));
         g_draw_stats.draws++;
