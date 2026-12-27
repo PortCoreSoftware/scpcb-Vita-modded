@@ -361,8 +361,10 @@ static int title_screen(void)
     ui_blend_add(1);
     ui_image(logo, 480 - (float)logo->w * k * 0.5f, 544 - 20.0f * s - (float)logo->h * k, (float)logo->w * k, (float)logo->h * k, COL_WHITE);
     ui_blend_add(0);
+    ui_transform(1.45f, 133.0f, -91.0f);
     for (i = 0; i < 4; i++)
-        if (button(300.0f, 112.0f + 70.0f * (float)i, 360.0f, 56.0f, items[i], g_sel == i)) { g_sel = i; tap = 1; }
+        if (button(159 * s, (286 + 100 * i) * s, 400 * s, 70 * s, items[i], g_sel == i)) { g_sel = i; tap = 1; }
+    ui_transform(1.0f, 0, 0);
     if (nav(4) || tap) {
         if (g_sel == 0) menu_open(SCREEN_NEW);
         else if (g_sel == 1) menu_open(SCREEN_LOAD);
@@ -654,14 +656,13 @@ static int dead_screen(void)
     float fade;
     g_dead_t += G.dt;
     ui_rect(0, 0, 960, 544, col4(0, 0, 0, 255));
-    frame(60, 24, 840, 496);
-    text_draw(FONT_BIG, 480, 44, "YOU DIED", COL_WHITE, 1);
-    snprintf(buf, sizeof(buf), "Difficulty: %s    Map seed: %s", g_diff_names[clampi(G.set.difficulty, 0, 2)], G.seed);
-    text_draw(FONT_SMALL, 480, 98, buf, col4(180, 180, 180, 255), 1);
-    if (G.pl.death_msg[0]) text_draw_wrap(FONT_MED, 100, 136, 760, G.pl.death_msg, COL_WHITE, 1);
+    ui_transform(1.65f, 480.0f * -0.65f, 272.0f * -0.65f);
+    menu_panel("YOU DIED");
+    if (G.pl.death_msg[0]) text_draw_wrap(FONT_SMALL, PANEL_X, PANEL_Y + 75.0f * MS, 390 * MS, G.pl.death_msg, COL_WHITE, 0);
     if (keter) g_sel = 1;
-    if (!keter && button(150, 440, 300, 56, load ? "Load Game" : "Restart", g_sel == 0)) { g_sel = 0; tap = 1; }
-    if (button(keter ? 330 : 510, 440, 300, 56, "Quit to Menu", g_sel == 1)) { g_sel = 1; tap = 1; }
+    if (!keter && button(PANEL_X, PANEL_Y + 300.0f * MS, 390 * MS, 60 * MS, load ? "Load Game" : "Restart", g_sel == 0)) { g_sel = 0; tap = 1; }
+    if (button(PANEL_X, PANEL_Y + 375.0f * MS, 390 * MS, 60 * MS, "Quit to Menu", g_sel == 1)) { g_sel = 1; tap = 1; }
+    ui_transform(1.0f, 0, 0);
     /* the panel fades in, and takes no input until it has (a press meant for the game does not skip it) */
     fade = 1.0f - g_dead_t / 0.8f;
     if (fade > 0) {
