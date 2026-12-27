@@ -216,7 +216,7 @@ static int button(float x, float y, float w, float h, const char *text, int sele
     ui_image_uv(white, x, y, w, h, 0, 0, w / 256.0f, h / 256.0f, COL_WHITE);
     ui_image_uv(black, x + 3, y + 3, w - 6, h - 6, 0, 0, (w - 6) / 256.0f, (h - 6) / 256.0f, selected ? col4(90, 90, 90, 255) : COL_WHITE);
     {
-        const int f = text_width(FONT_MED, text) <= w - 8 ? FONT_MED : (text_width(FONT_MSG, text) <= w - 4 ? FONT_MSG : FONT_TINY);    /* (narrow buttons) */
+        const int f = text_width(FONT_MENU, text) <= w - 8 ? FONT_MENU : text_width(FONT_MED, text) <= w - 8 ? FONT_MED : (text_width(FONT_MSG, text) <= w - 4 ? FONT_MSG : FONT_TINY);    /* (narrow buttons) */
         text_draw(f, x + w / 2, y + h / 2 - text_height(f) * 0.5f - 1, text, selected ? col4(255, 255, 255, 255) : col4(200, 200, 200, 255), 1);
     }
     if (!tapped(x, y, w, h)) return 0;
@@ -301,7 +301,7 @@ static int tick(float x, float y, int on)
 static int header(const char *title)
 {
     frame(159 * SC, 286 * SC, 400 * SC, 70 * SC);
-    text_draw(FONT_MED, 359 * SC, 321 * SC - text_height(FONT_MED) * 0.5f, title, COL_WHITE, 1);
+    text_draw(FONT_MENU, 359 * SC, 321 * SC - text_height(FONT_MENU) * 0.5f, title, COL_WHITE, 1);
     return button(579 * SC, 286 * SC, 160 * SC, 70 * SC, "BACK", 0);
 }
 
@@ -329,9 +329,38 @@ void menu_open(int screen)
 
 int menu_screen(void) { return g_screen; }
 
+static int global_screen(void)
+{
+    char buf[96];
+    int i, n = 0;
+    for (i = 0; i < ACHV_COUNT; i++) n += achv_global(i) != 0;
+    ui_image(img_get("gfx/menu/back.jpg", TEXF_CLAMP | TEXF_NOMIP), 0, 0, 960, 544, COL_WHITE);
+    frame(40, 20, 880, 500);
+    snprintf(buf, sizeof(buf), "ACHIEVEMENTS  %d/%d", n, ACHV_COUNT);
+    text_draw(FONT_MED, 480, 40, buf, COL_WHITE, 1);
+    g_sel = clampi(g_sel, 0, ACHV_COUNT - 1);
+    if (G.in.pressed & BTN_LEFT) g_sel = (g_sel + ACHV_COUNT - 1) % ACHV_COUNT;
+    if (G.in.pressed & BTN_RIGHT) g_sel = (g_sel + 1) % ACHV_COUNT;
+    if ((G.in.pressed & BTN_UP) && g_sel >= 10) g_sel -= 10;
+    if ((G.in.pressed & BTN_DOWN) && g_sel + 10 < ACHV_COUNT) g_sel += 10;
+    for (i = 0; i < ACHV_COUNT; i++) {
+        float x = 93.0f + 79.0f * (float)(i % 10), y = 80.0f + 74.0f * (float)(i / 10);
+        if (tapped(x, y, 64, 64)) g_sel = i;
+        achv_global_icon(i, x, y, 64);
+        if (i == g_sel) ui_frame(x - 3, y - 3, 70, 70, 2, col4(255, 0, 0, 255));
+    }
+    i = achv_global(g_sel);
+    text_draw(FONT_MED, 480, 385, i ? achv_name(g_sel) : "???", COL_WHITE, 1);
+    if (i) text_draw(FONT_SMALL, 480, 415, achv_desc(g_sel), COL_WHITE, 1);
+    snprintf(buf, sizeof(buf), "Safe %s   Euclid %s   Keter %s", i & 1 ? "YES" : "-", i & 2 ? "YES" : "-", i & 4 ? "YES" : "-");
+    text_draw(FONT_SMALL, 480, 445, buf, col4(200, 200, 200, 255), 1);
+    if (button(420, 470, 120, 40, "BACK", 0) || (G.in.pressed & BTN_CIRCLE)) menu_open(SCREEN_TITLE);
+    return MENU_NONE;
+}
+
 static int title_screen(void)
 {
-    static const char *const items[4] = { "NEW GAME", "LOAD GAME", "OPTIONS", "QUIT" };
+    static const char *const items[5] = { "NEW GAME", "LOAD GAME", "OPTIONS", "ACHIEVEMENTS", "QUIT" };
     static const char *const quotes[] = {
         "DON'T BLINK", "Secure. Contain. Protect.", "Sometimes we would have had time to scream.", "NIL", "NO",
         "black white black white black white gray", "Stone does not care", "9341", "It controls the doors",
@@ -361,14 +390,15 @@ static int title_screen(void)
     ui_blend_add(1);
     ui_image(logo, 480 - (float)logo->w * k * 0.5f, 544 - 20.0f * s - (float)logo->h * k, (float)logo->w * k, (float)logo->h * k, COL_WHITE);
     ui_blend_add(0);
-    ui_transform(1.45f, 133.0f, -91.0f);
-    for (i = 0; i < 4; i++)
+    ui_image_uv(img_get("gfx/menu/menuwhite.jpg", TEXF_CLAMP), 985 * s, 407 * s, 960 - 1240 * s + 300, 7 * s,
+                0, 5 / 256.0f, 1.0f, (5 + 7 * s) / 256.0f, COL_WHITE);
+    for (i = 0; i < 5; i++)
         if (button(159 * s, (286 + 100 * i) * s, 400 * s, 70 * s, items[i], g_sel == i)) { g_sel = i; tap = 1; }
-    ui_transform(1.0f, 0, 0);
-    if (nav(4) || tap) {
+    if (nav(5) || tap) {
         if (g_sel == 0) menu_open(SCREEN_NEW);
         else if (g_sel == 1) menu_open(SCREEN_LOAD);
         else if (g_sel == 2) menu_open(SCREEN_OPTIONS);
+        else if (g_sel == 3) menu_open(SCREEN_GACHV);
         else act = MENU_EXIT_APP;
     }
     text_draw(FONT_MSG, 950, 526, "v1.3.11", col4(150, 150, 150, 255), 2);
@@ -658,10 +688,10 @@ static int dead_screen(void)
     ui_rect(0, 0, 960, 544, col4(0, 0, 0, 255));
     ui_transform(1.65f, 480.0f * -0.65f, 272.0f * -0.65f);
     menu_panel("YOU DIED");
-    if (G.pl.death_msg[0]) text_draw_wrap(FONT_SMALL, PANEL_X, PANEL_Y + 75.0f * MS, 390 * MS, G.pl.death_msg, COL_WHITE, 0);
+    if (G.pl.death_msg[0]) text_draw_wrap(FONT_MSG, PANEL_X, PANEL_Y + 10 + 264 * MS, 390 * MS, G.pl.death_msg, COL_WHITE, 0);
     if (keter) g_sel = 1;
-    if (!keter && button(PANEL_X, PANEL_Y + 300.0f * MS, 390 * MS, 60 * MS, load ? "Load Game" : "Restart", g_sel == 0)) { g_sel = 0; tap = 1; }
-    if (button(PANEL_X, PANEL_Y + 375.0f * MS, 390 * MS, 60 * MS, "Quit to Menu", g_sel == 1)) { g_sel = 1; tap = 1; }
+    if (!keter && button(PANEL_X, PANEL_Y + 10 + 104 * MS, 390 * MS, 60 * MS, load ? "Load Game" : "Restart", g_sel == 0)) { g_sel = 0; tap = 1; }
+    if (button(PANEL_X, PANEL_Y + 10 + 184 * MS, 390 * MS, 60 * MS, "Quit to Menu", g_sel == 1)) { g_sel = 1; tap = 1; }
     ui_transform(1.0f, 0, 0);
     /* the panel fades in, and takes no input until it has (a press meant for the game does not skip it) */
     fade = 1.0f - g_dead_t / 0.8f;
@@ -691,6 +721,7 @@ int menu_frame(float dt)
     case SCREEN_PAUSE: act = pause_screen(); break;
     case SCREEN_DEAD: act = dead_screen(); break;
     case SCREEN_ACHV: act = achv_screen(); break;
+    case SCREEN_GACHV: act = global_screen(); break;
     }
     {
         const char *h = NULL;
