@@ -1880,7 +1880,8 @@ static vec3 to_model(const mat4 *xf, vec3 d)
 
 static void guard_neck(const Npc *n, int idx, const AnimModel *am, const mat4 *xf)
 {
-    static float turn[MAX_NPCS], tilt[MAX_NPCS], rot[9];
+    static float turn[MAX_NPCS], tilt[MAX_NPCS], rot[9], lx[MAX_NPCS], lz[MAX_NPCS];
+    static int still[MAX_NPCS];
     const vec3 bind = v3(0.0f, 7.89082f, -0.15289f);
     float yaw_goal = 0, pitch_goal = 0, k = minf(G.fps_factor / 10.0f, 1.0f), y[9], p[9], c, s;
     vec3 at = anim_bone_point(am, n->frame, 30, bind), to, f, t, axis;
@@ -1890,7 +1891,11 @@ static void guard_neck(const Npc *n, int idx, const AnimModel *am, const mat4 *x
             xf->m[2] * at.x + xf->m[6] * at.y + xf->m[10] * at.z + xf->m[14]);
     to = v3sub(g_cam.eye, at);
     f = to_model(xf, v3(-sinf(n->yaw * DEG2RAD), 0, cosf(n->yaw * DEG2RAD)));
-    if (v3len(to) < 4.0f) {
+    if (fabsf(n->pos.x - lx[idx]) + fabsf(n->pos.z - lz[idx]) > 0.001f) still[idx] = 0;
+    else if (still[idx] < 100) still[idx]++;
+    lx[idx] = n->pos.x;
+    lz[idx] = n->pos.z;
+    if (still[idx] > 15 && v3len(to) < 4.0f) {
         t = to_model(xf, to);
         yaw_goal = atan2f(f.z * t.x - f.x * t.z, f.x * t.x + f.z * t.z);
         pitch_goal = asinf(clampf(t.y, -1.0f, 1.0f));
