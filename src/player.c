@@ -70,7 +70,7 @@ static void death_camera(float f)
     } else {
         g_head_pitch = ease(90.0f * side, g_head_pitch, 20.0f);
         g_death_pitch = ease(g_head_pitch + 40.0f * side, g_death_pitch, 40.0f);
-        g_death_roll = ease(30.0f * side, g_death_roll, 40.0f);
+        g_death_yaw = wrap_angle(g_death_yaw + side * 0.4f * f);
         g_head_speed -= 0.002f * f;
     }
 }
