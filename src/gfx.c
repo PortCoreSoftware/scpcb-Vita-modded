@@ -403,6 +403,26 @@ static void make_bump(const char *pre)
     if (make_prog_p(&g_prog[PROG_ROOM_BUMP], pre, bump_vs, bump_fs, "room_bump")) g_prog[PROG_ROOM_BUMP].id = 0;
 }
 
+static const char *npc_bump_fs =
+    VER "uniform sampler2D tDiff;\nuniform sampler2D tLm;\nvarying hv4 vCol;\nvarying vec2 vT0;\nvarying hv4 vFog;\n"
+    "void main() {\n"
+    "  vec4 n = texture2D(tLm, vT0);\n"
+    "  float k = 1.0 + (n.r - 0.5) * 0.8 + (n.g - 0.5) * 0.8;\n"
+    "  gl_FragColor = H4(texture2D(tDiff, vT0)) * vec4(vCol.rgb * k, vCol.a) + vFog;\n"
+    "}\n";
+
+static void make_npc_bump(const char *pre)
+{
+#ifdef __vita__
+    FILE *f = fopen("ur0:/data/libshacccg.suprx", "rb");
+    if (!f) f = fopen("ur0:/data/external/libshacccg.suprx", "rb");
+    if (!f) { plat_log("npc bump maps off: no libshacccg.suprx"); return; }
+    fclose(f);
+#endif
+    if (make_prog_p(&g_prog[PROG_SKIN_BUMP], pre, skin_vs, npc_bump_fs, "skin_bump")) g_prog[PROG_SKIN_BUMP].id = 0;
+    if (make_prog_p(&g_prog[PROG_MODEL_BUMP], pre, model_vs, npc_bump_fs, "model_bump")) g_prog[PROG_MODEL_BUMP].id = 0;
+}
+
 static int make_progs(const char *pre)
 {
     int bad = 0;
@@ -410,6 +430,7 @@ static int make_progs(const char *pre)
     bad |= make_prog_p(&g_prog[PROG_SPRITE], pre, sprite_vs, sprite_fs, "sprite");
     if (bad) return -1;
     make_bump(pre);
+    make_npc_bump(pre);
     /* the others degrade: cut-out leaves drawn blended, models / NPCs skipped */
     /* (the cut-out test costs more in half precision: 17 instructions against 14, Vita3K + the Vita's compiler) */
     if (make_prog_p2(&g_prog[PROG_ROOM_CUT], pre, g_pre_full, room_vs, room_cut_fs, "room_cutout")) g_prog[PROG_ROOM_CUT] = g_prog[PROG_ROOM];
@@ -1231,7 +1252,7 @@ int font_init(void)
 {
     static const struct { const char *file; float px; int aw, ah; } spec[FONT_COUNT] = {
         [FONT_SMALL] = {"gfx/font/cour.ttf", 17.0f, 512, 512},
-        [FONT_MED] = {"gfx/font/courbd.ttf", 21.0f, 512, 512},
+        [FONT_MED] = {"gfx/font/cour.ttf", 21.0f, 512, 512},
         [FONT_BIG] = {"gfx/font/courbd.ttf", 40.0f, 512, 512},
         [FONT_DIGI] = {"gfx/font/digi.ttf", 30.0f, 512, 256},
         [FONT_MSG] = {"gfx/font/cour.ttf", 14.0f, 512, 512},
