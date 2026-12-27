@@ -13,7 +13,7 @@ enum {
     MENU_RETRY                   /* death screen: load the last save */
 };
 
-enum { SCREEN_TITLE, SCREEN_NEW, SCREEN_LOAD, SCREEN_OPTIONS, SCREEN_PAUSE, SCREEN_DEAD, SCREEN_ACHV };
+enum { SCREEN_TITLE, SCREEN_NEW, SCREEN_LOAD, SCREEN_OPTIONS, SCREEN_PAUSE, SCREEN_DEAD, SCREEN_ACHV, SCREEN_GACHV };
 
 void menu_init(void);
 void menu_open(int screen);
