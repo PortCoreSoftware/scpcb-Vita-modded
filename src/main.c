@@ -280,7 +280,7 @@ static void unzip_progress(const char *name, int done, int total)
 
 static void loading_progress(int done, int total)
 {
-    loading_draw(total ? 30 + done * 70 / total : 100);
+    loading_draw(total ? 30 + done * 65 / total : 95);
     plat_swap();
 }
 
@@ -288,6 +288,8 @@ static void loading_wait(void)
 {
     Input in;
     memset(&in, 0, sizeof(in));
+    loading_draw(100);
+    plat_swap();
     snd_play(snd_get("Horror/Horror8"), 1.0f, 0, 0);
     do {
         plat_poll(&in);
@@ -392,6 +394,7 @@ static int begin_world(const char *seed, int intro)
     G.door_hit = -1;
     G.closest_item = -1;
     preload_sounds();
+    snd_pin(snd_get("Horror/Horror8"));
     loading_pick();
     loading_draw(5);
     plat_swap();
