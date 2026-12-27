@@ -107,7 +107,7 @@ void achv_icon(int id, float x, float y, float size)
 
 void achv_popups_draw(float dt)
 {
-    const float k = 544.0f / 768.0f, w = (float)(int)(264 * k), h = (float)(int)(84 * k), f = dt * 70.0f;
+    const float k = 1.5f * 544.0f / 768.0f, w = (float)(int)(264 * k), h = (float)(int)(84 * k), f = dt * 70.0f;
     const Tex *white = img_get("gfx/menu/menuwhite.jpg", TEXF_CLAMP), *black = img_get("gfx/menu/menublack.jpg", TEXF_CLAMP);
     int i, j;
     for (i = 0; i < MAX_POP; i++) {
