@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "game.h"
 #include "gfx.h"
 #include "plat.h"
 #include "util.h"
@@ -73,11 +74,56 @@ int achv_count(void)
     return n;
 }
 
+static int g_global[ACHV_COUNT], g_global_read;
+
+static void global_read(void)
+{
+    char path[600];
+    FILE *f;
+    int i;
+    if (g_global_read) return;
+    g_global_read = 1;
+    f = fopen(user_path(path, sizeof(path), "achievements.txt"), "r");
+    if (!f) return;
+    for (i = 0; i < ACHV_COUNT; i++)
+        if (fscanf(f, "%d", &g_global[i]) != 1) break;
+    fclose(f);
+}
+
+int achv_global(int id)
+{
+    global_read();
+    return id >= 0 && id < ACHV_COUNT ? g_global[id] : 0;
+}
+
+static void global_add(int id)
+{
+    char path[600];
+    FILE *f;
+    int i, bit = 1 << clampi(G.set.difficulty, 0, 2);
+    global_read();
+    if (g_global[id] & bit) return;
+    g_global[id] |= bit;
+    f = fopen(user_path(path, sizeof(path), "achievements.txt"), "w");
+    if (!f) return;
+    for (i = 0; i < ACHV_COUNT; i++) fprintf(f, "%d\n", g_global[i]);
+    fclose(f);
+}
+
+void achv_global_icon(int id, float x, float y, float size)
+{
+    int had = g_have[id];
+    g_have[id] = achv_global(id) != 0;
+    achv_icon(id, x, y, size);
+    g_have[id] = had;
+}
+
 void achv_give(int id)
 {
     int i, slot = 0;
     if (id < 0 || id >= ACHV_COUNT || g_have[id]) return;
     g_have[id] = 1;
+    global_add(id);
     plat_log("achievement: %s", k_achv[id][0]);
     for (i = 0; i < MAX_POP; i++) {
         if (!g_pop[i].on) { slot = i; break; }
