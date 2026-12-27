@@ -1407,8 +1407,8 @@ static void draw_navigator(Item *it)
                 dy = oy - (float)(pcz - z2) * 24.0f;
                 if (x2 + 1 > m->size || !m->temp[x2 + 1][z2]) nav_vline(dx - 12.0f, dy - 12.0f, dy + 12.0f, win, ink);
                 if (x2 - 1 < 0 || !m->temp[x2 - 1][z2]) nav_vline(dx + 11.0f, dy - 12.0f, dy + 12.0f, win, ink);
-                if (z2 - 1 < 0 || !m->temp[x2][z2 - 1]) nav_hline(dx - 12.0f, dx + 12.0f, dy + 11.0f, win, ink);
-                if (z2 + 1 > m->size || !m->temp[x2][z2 + 1]) nav_hline(dx - 12.0f, dx + 12.0f, dy - 12.0f, win, ink);
+                if (z2 - 1 < 0 || !m->temp[x2][z2 - 1]) nav_hline(dx - 12.0f, dx + 12.0f, dy - 12.0f, win, ink);
+                if (z2 + 1 > m->size || !m->temp[x2][z2 + 1]) nav_hline(dx - 12.0f, dx + 12.0f, dy + 11.0f, win, ink);
             }
     }
     ui_frame(win[0], win[1], 270.0f, 230.0f, 1.0f, ink);
@@ -1785,8 +1785,13 @@ void items_save(Buf *b)
         buf_str(b, g_itpl[it->tmpl].temp);
         buf_v3(b, it->pos);
         buf_f32(b, it->yaw);
-        buf_i32(b, it->picked);
-        buf_i32(b, it->slot);
+        {
+            int s, slot = -1;
+            for (s = 0; s < 10; s++)
+                if (g_inv[s] == i) slot = s;
+            buf_i32(b, it->picked);
+            buf_i32(b, slot);
+        }
         buf_f32(b, it->state);
         buf_f32(b, it->state2);
     }
@@ -1823,7 +1828,12 @@ void items_load(Buf *b)
         it->alpha = 1.0f;
         if (k >= 0 && (tis(k, "clipboard") || tis(k, "wallet"))) it->slots = 10;
         if (k < 0) it->alive = 0;
-        if (it->alive && it->picked && it->slot >= 0 && it->slot < 10) g_inv[it->slot] = i;
+        if (it->alive && it->picked && it->slot >= 0 && it->slot < 10) {
+            int s = it->slot;
+            if (g_inv[s] >= 0)
+                for (s = 0; s < 9 && g_inv[s] >= 0; s++) {}
+            g_inv[s] = i;
+        }
     }
     G.selected_item = rd_i32(b);
     if (G.selected_item >= g_nitems) G.selected_item = -1;
