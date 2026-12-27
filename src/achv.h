@@ -25,5 +25,7 @@ void achv_save(Buf *b);
 void achv_load(Buf *b);                  /* optional section: older saves have none */
 
 void achv_preload(void);
+int achv_global(int id);
+void achv_global_icon(int id, float x, float y, float size);
 
 #endif
